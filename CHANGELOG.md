@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- macOS: declare `NSAppleEventsUsageDescription` in the notifier app's `Info.plist`. Without it macOS denies Apple Events from the app without a prompt and without recording the request, so the notifier never appears under Privacy & Security > Automation and Ghostty exact-tab focus falls back to window-level focus ([#113](https://github.com/777genius/agent-notifications/issues/113)).
+
 ## [1.51.5] - 2026-11-25
 
 ### Added
