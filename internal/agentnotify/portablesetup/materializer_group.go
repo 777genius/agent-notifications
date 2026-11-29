@@ -341,6 +341,19 @@ func (m Materializer) RemoveGroup(ctx context.Context, reqs []MaterializeRequest
 	if !ok || installation.DataRetained && len(installation.Clients) == 0 {
 		return nil, fmt.Errorf("%w: portable group installation changed during recovery", ErrConcurrentChange)
 	}
+	// The host requires Codex's own attestation before revoking either
+	// locator. A native-capable SDK can now remove Codex automatically,
+	// but that must not let another client's consent cross this boundary.
+	for _, req := range reqs {
+		if req.Integration != portable.Codex || req.ExternalUninstalled {
+			continue
+		}
+		for _, binding := range installation.Clients {
+			if binding.ClientID == ClientID(portable.Codex) {
+				return nil, fmt.Errorf("%w: %w", ErrPreflight, ErrExternalUninstall)
+			}
+		}
+	}
 	generation := mutationReq.ExpectedGeneration
 	engineReq := reqs[0]
 	for _, req := range reqs {
