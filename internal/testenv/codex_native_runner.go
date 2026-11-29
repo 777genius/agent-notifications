@@ -14,7 +14,9 @@ import (
 // Only tests that explicitly select a compiled native fixture should use it.
 type NativeCodexRunner struct {
 	process.OS
-	Fallback ports.CommandRunner
+	Fallback interface {
+		Run(context.Context, ports.Command) (ports.CommandResult, error)
+	}
 }
 
 func (r NativeCodexRunner) Run(ctx context.Context, command ports.Command) (ports.CommandResult, error) {
