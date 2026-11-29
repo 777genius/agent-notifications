@@ -715,7 +715,7 @@ func TestWizardMigrationOfOneClientLeavesSiblingPlannable(t *testing.T) {
 		ControlRoot: control, RuntimeRoot: runtimeRoot, GlobalConfig: legacy,
 		ClaudeConfig: claudeProfile, CodexHome: codexProfile,
 		ClientExecutable: probe, Helper: probe, ScopeRoot: scope,
-		ClaudeRunner: listingRunner{configRoot: claudeProfile}}
+		ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeProfile}}}
 	installed, err := Run(ctx, req)
 	if err != nil || installed.Outcome != "completed" {
 		t.Fatalf("legacy install both: %+v %v", installed, err)
@@ -3723,7 +3723,7 @@ func TestWizardUpdateBothLiveClients(t *testing.T) {
 		PackageRoot: pkg, ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 		CodexHome: codexConfig, ClaudeConfig: claudeConfig, ClientExecutable: probe, Helper: probe,
 		ScopeRoot:    filepath.Join(filepath.Dir(control), "scope"),
-		ClaudeRunner: listingRunner{configRoot: claudeConfig},
+		ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 	}
 	if err := os.MkdirAll(req.ScopeRoot, 0700); err != nil {
 		t.Fatal(err)
@@ -3804,7 +3804,7 @@ func TestWizardUpdateBothLiveClientsPreservesIndependentScopes(t *testing.T) {
 		Action: ActionInstall, Agents: []string{"claude", "codex"}, Yes: true, Hooks: &off,
 		PackageRoot: pkg, ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 		CodexHome: codexConfig, ClaudeConfig: claudeConfig, ClientExecutable: probe, Helper: probe,
-		ClaudeRunner: listingRunner{configRoot: claudeConfig},
+		ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 	}
 	installed, err := Run(ctx, req)
 	if err != nil || installed.Outcome != "completed" {
@@ -5155,7 +5155,7 @@ func TestWizardInstallBothLiveBehindRequiresUpdateBoth(t *testing.T) {
 		PackageRoot: pkg, ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 		CodexHome: codexConfig, ClaudeConfig: claudeConfig, ClientExecutable: probe, Helper: probe,
 		ScopeRoot:    filepath.Join(filepath.Dir(control), "scope"),
-		ClaudeRunner: listingRunner{configRoot: claudeConfig},
+		ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 	}
 	if err := os.MkdirAll(req.ScopeRoot, 0700); err != nil {
 		t.Fatal(err)
@@ -5688,7 +5688,7 @@ func TestWizardMixedUninstallHoldsClaudeUntilCodexAttested(t *testing.T) {
 				PackageRoot: pkg, ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 				CodexHome: codexConfig, ClaudeConfig: claudeConfig, ClientExecutable: probe, Helper: probe,
 				ScopeRoot:    filepath.Join(filepath.Dir(control), "scope"),
-				ClaudeRunner: listingRunner{configRoot: claudeConfig},
+				ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 			}
 			if err := os.MkdirAll(req.ScopeRoot, 0700); err != nil {
 				t.Fatal(err)
@@ -5789,7 +5789,7 @@ func TestWizardMixedUninstallHoldsClaudeUntilCodexAttested(t *testing.T) {
 				Action: ActionUninstall, Yes: true, ExternalUninstalled: true,
 				ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 				ClientExecutable: probe, Helper: probe,
-				ClaudeRunner: listingRunner{configRoot: claudeConfig},
+				ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 			})
 			if err != nil || removed.Outcome != "completed" {
 				t.Fatalf("omitted resume attested uninstall: %+v %v", removed, err)
@@ -5827,7 +5827,7 @@ func TestWizardMixedUninstallHoldsCodexHooksUntilAttested(t *testing.T) {
 		PackageRoot: pkg, PluginRoot: bundle, ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 		CodexHome: codexConfig, ClaudeConfig: claudeConfig, ClientExecutable: probe, Helper: probe,
 		ScopeRoot:    filepath.Join(filepath.Dir(control), "scope"),
-		ClaudeRunner: listingRunner{configRoot: claudeConfig},
+		ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 	}
 	if err := os.MkdirAll(req.ScopeRoot, 0700); err != nil {
 		t.Fatal(err)
