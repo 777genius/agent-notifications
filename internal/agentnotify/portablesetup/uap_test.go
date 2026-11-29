@@ -1632,7 +1632,7 @@ func TestUAPMaterializerApplyGroupRepeatUnchanged(t *testing.T) {
 		PluginDataBase:   filepath.Join(uapRoot, "plugin data"),
 		ManagedRoot:      filepath.Join(uapRoot, "managed"),
 		HelperExecutable: probe,
-		ClaudeRunner:     listingRunner{configRoot: claudeConfig},
+		ClaudeRunner:     testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 	})
 	if err != nil {
 		t.Fatal(err)
