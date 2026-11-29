@@ -2234,8 +2234,8 @@ func TestWizardInstallInspectUninstall(t *testing.T) {
 				t.Fatalf("inspect omitted tree digest: %+v", target)
 			}
 			if target.Materialization != string(domain.MaterializationMaterialized) ||
-				target.Activation != "manual_activation_required" ||
-				target.Verification != "package_validated" {
+				target.Activation != "active" ||
+				target.Verification != "installation_verified" {
 				t.Fatalf("inspect misreported durable UAP lifecycle facts: %+v", target)
 			}
 		}
@@ -5714,6 +5714,7 @@ func TestWizardMixedUninstallHoldsClaudeUntilCodexAttested(t *testing.T) {
 			if err != nil || afterPlan.Ledger.Generation != before.Ledger.Generation || afterPlan.Ledger.PendingMutation != nil {
 				t.Fatalf("mixed uninstall plan mutated ledger: %+v %v", afterPlan.Ledger, err)
 			}
+			externalRemove := testenv.BlockCodexFixtureRemoval(t, codexConfig)
 			req.Yes = true
 			held, err := Run(ctx, req)
 			if err == nil || held.Outcome != "incomplete" || held.Reason != "external_uninstall_required" {
@@ -5783,6 +5784,7 @@ func TestWizardMixedUninstallHoldsClaudeUntilCodexAttested(t *testing.T) {
 			if err != nil || afterInspect.Ledger.Generation != beforeInspect.Ledger.Generation || afterInspect.Ledger.PendingMutation == nil {
 				t.Fatalf("inspect mutated pending uninstall: %+v %v", afterInspect.Ledger, err)
 			}
+			externalRemove(ctx, probe)
 			removed, err := Run(ctx, Request{
 				Action: ActionUninstall, Yes: true, ExternalUninstalled: true,
 				ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
@@ -5839,6 +5841,7 @@ func TestWizardMixedUninstallHoldsCodexHooksUntilAttested(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "codex-hook-wrapper") {
 		t.Fatalf("hooks.json after install: %s %v", data, err)
 	}
+	externalRemove := testenv.BlockCodexFixtureRemoval(t, codexConfig)
 	req.Action = ActionUninstall
 	held, err := Run(ctx, req)
 	if err == nil || held.Outcome != "incomplete" || held.Reason != "external_uninstall_required" {
@@ -5851,6 +5854,7 @@ func TestWizardMixedUninstallHoldsCodexHooksUntilAttested(t *testing.T) {
 	if live := LiveNotifyClients(control, []string{"claude", "codex"}); len(live) != 2 {
 		t.Fatalf("notify revoked with hooks still pending Codex: %v", live)
 	}
+	externalRemove(ctx, probe)
 	req.ExternalUninstalled = true
 	removed, err := Run(ctx, req)
 	if err != nil || removed.Outcome != "completed" {
@@ -7191,6 +7195,7 @@ func TestWizardCodexUninstallDoesNotInventExternalAttestation(t *testing.T) {
 	if err != nil || installed.Outcome != "completed" {
 		t.Fatalf("install: %+v %v", installed, err)
 	}
+	externalRemove := testenv.BlockCodexFixtureRemoval(t, codexConfig)
 	req.Action = ActionUninstall
 	got, err := Run(ctx, req)
 	if err == nil || got.Outcome != "incomplete" || got.Reason != "external_uninstall_required" {
@@ -7224,6 +7229,7 @@ func TestWizardCodexUninstallDoesNotInventExternalAttestation(t *testing.T) {
 	}
 	req.Action = ActionUninstall
 	req.Yes = true
+	externalRemove(ctx, probe)
 	req.ExternalUninstalled = true
 	removed, err := Run(ctx, req)
 	if err != nil || removed.Outcome != "completed" {
@@ -7255,11 +7261,13 @@ func TestWizardResumeRestoresExternalUninstalledFromIntent(t *testing.T) {
 	if err != nil || installed.Outcome != "completed" {
 		t.Fatalf("install: %+v %v", installed, err)
 	}
+	externalRemove := testenv.BlockCodexFixtureRemoval(t, codexConfig)
 	req.Action = ActionUninstall
 	held, err := Run(ctx, req)
 	if err == nil || held.Outcome != "incomplete" || held.Reason != "external_uninstall_required" {
 		t.Fatalf("hold: %+v %v", held, err)
 	}
+	externalRemove(ctx, probe)
 	if err := (portablesetup.Service{}).PatchIntentExternalUninstalled(ctx, control, runtime, "", held.reservation); err != nil {
 		t.Fatal(err)
 	}

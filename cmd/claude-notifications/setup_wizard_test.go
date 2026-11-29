@@ -1503,6 +1503,7 @@ func TestSetupWizardMixedUninstallHoldsClaudeE2E(t *testing.T) {
 	if got := decodeWizardJSON(t, out); got.Outcome != "completed" {
 		t.Fatalf("install both: %+v", got)
 	}
+	externalRemove := testenv.BlockCodexFixtureRemoval(t, env.codexHome)
 	out.Reset()
 	hold := append([]string{"--action", "uninstall", "--agents", "claude,codex", "--yes", "--json"}, shared...)
 	if code := executeSetupWizardWith(ctx, hold, &out, io.Discard, strings.NewReader(""), false); code != 1 {
@@ -1548,6 +1549,7 @@ func TestSetupWizardMixedUninstallHoldsClaudeE2E(t *testing.T) {
 	if !found {
 		t.Fatalf("inspect omitted pending uninstall: %+v", view.NextActions)
 	}
+	externalRemove(ctx, env.probe)
 	out.Reset()
 	resume := []string{
 		"--action", "uninstall", "--json", "--external-uninstalled",
@@ -2436,6 +2438,7 @@ func TestSetupWizardMixedUninstallHoldsCodexHooksE2E(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "codex-hook-wrapper") {
 		t.Fatalf("hooks.json after install: %s %v", data, err)
 	}
+	testenv.BlockCodexFixtureRemoval(t, env.codexHome)
 	out.Reset()
 	hold := append([]string{"--action", "uninstall", "--agents", "claude,codex", "--yes", "--json"}, shared...)
 	if code := executeSetupWizardWith(ctx, hold, &out, io.Discard, strings.NewReader(""), false); code != 1 {
@@ -3475,6 +3478,7 @@ func codex() {
 		save()
 	case len(args) == 4 && args[0] == "plugin" && args[1] == "remove" && args[3] == "--json":
 		if _, ok := registry.Installed[args[2]]; !ok { absent() }
+		if _, err := os.Stat(filepath.Join(root, "TEST-refuse-native-remove")); err == nil { os.Exit(96) } else if !os.IsNotExist(err) { os.Exit(98) }
 		delete(registry.Installed, args[2])
 		save()
 	case len(args) == 5 && strings.Join(args[:3], " ") == "plugin marketplace remove" && args[4] == "--json":

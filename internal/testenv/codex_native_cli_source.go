@@ -136,6 +136,7 @@ func main() {
 		state.Installed[args[2]] = entry{Source:source, Version:version(source)}
 	} else if len(args) == 4 && args[0] == "plugin" && args[1] == "remove" && args[3] == "--json" {
 		if _, ok := state.Installed[args[2]]; !ok { absent() }
+		if _, err := os.Stat(filepath.Join(root, "TEST-refuse-native-remove")); err == nil { os.Exit(96) } else if !os.IsNotExist(err) { fail() }
 		delete(state.Installed, args[2])
 	} else if len(args) == 5 && args[0] == "plugin" && args[1] == "marketplace" && (args[2] == "remove" || args[2] == "update") && args[4] == "--json" {
 		if _, ok := state.Marketplaces[args[3]]; !ok { absent() }
