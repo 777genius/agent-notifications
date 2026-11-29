@@ -48,6 +48,7 @@ func TestUninstallStopsWhenObservedAttestationCannotBePersisted(t *testing.T) {
 		t.Fatal("install real portable fixture", err)
 	}
 	req := Request{Action: ActionUninstall, Agents: []string{"codex"}, Yes: true, Hooks: boolPtr(false), AgentNotify: boolPtr(true), ControlRoot: control, RuntimeRoot: runtimeRoot, GlobalConfig: global, ScopeRoot: scope, Primary: id.Primary, InstallationID: id.InstallationID, CodexHome: profile, ClientExecutable: probe, Helper: probe}
+	externalRemove := testenv.BlockCodexFixtureRemoval(t, profile)
 	held, err := Run(ctx, req)
 	if err == nil || held.Reason != "external_uninstall_required" || held.reservation == nil {
 		t.Fatalf("create unattested pending uninstall: %+v %v", held, err)
@@ -73,6 +74,8 @@ func TestUninstallStopsWhenObservedAttestationCannotBePersisted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The separate native removal is real within the synthetic CLI registry.
+	externalRemove(ctx, probe)
 	fault := filepath.Join(root, "TEST-fail-attestation-patch")
 	if err := os.WriteFile(fault, []byte("enabled"), 0600); err != nil {
 		t.Fatal(err)
