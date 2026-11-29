@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -31,16 +32,37 @@ func version(source string) string {
 	if json.Unmarshal(body, &manifest) != nil || manifest.Name != "agent-notify" || manifest.Version == "" { fail() }
 	return manifest.Version
 }
-func installed(root string) (id, source, ver string) {
-	id = string(read(root, "TEST-plugin"))
-	source = string(read(root, "TEST-source"))
-	ver = version(source)
-	if !strings.Contains(id, "@") || !filepath.IsAbs(source) { fail() }
-	return
+type entry struct { Source, Version string }
+type registry struct {
+	Marketplaces map[string]string
+	Installed map[string]entry
 }
-func serve(root string) {
-	id, source, ver := installed(root)
-	if wd, err := os.Getwd(); err != nil || wd != source { fail() }
+func load(root string) registry {
+	state := registry{map[string]string{}, map[string]entry{}}
+	body, err := os.ReadFile(filepath.Join(root, "TEST-native-registry.json"))
+	if os.IsNotExist(err) { return state }
+	if err != nil || json.Unmarshal(body, &state) != nil || state.Marketplaces == nil || state.Installed == nil { fail() }
+	return state
+}
+func save(root string, state registry) {
+	body, err := json.Marshal(state)
+	if err != nil { fail() }
+	write(root, "TEST-native-registry.json", body)
+}
+func absent() {
+	_, _ = os.Stderr.WriteString("not configured or installed\n")
+	os.Exit(1)
+}
+func serve(root string, state registry) {
+	wd, err := os.Getwd()
+	if err != nil { fail() }
+	id, source, ver := "", "", ""
+	for key, item := range state.Installed {
+		if item.Source != wd { continue }
+		if id != "" { fail() }
+		id, source, ver = key, item.Source, item.Version
+	}
+	if id == "" { fail() }
 	name, marketplace, ok := strings.Cut(id, "@")
 	if !ok || name != "agent-notify" || marketplace == "" { fail() }
 	// The actual selected package supplies the MCP identity. Do not invent
@@ -100,29 +122,44 @@ func main() {
 	_, err = trace.WriteString(strings.Join(args, " ") + "\n")
 	closeErr := trace.Close()
 	if err != nil || closeErr != nil { fail() }
-	if len(args) == 1 && args[0] == "app-server" { serve(root); return }
+	state := load(root)
+	if len(args) == 1 && args[0] == "app-server" { serve(root, state); return }
 	if len(args) == 5 && args[0] == "plugin" && args[1] == "marketplace" && args[2] == "add" && args[4] == "--json" {
 		if !filepath.IsAbs(args[3]) { fail() }
-		write(root, "TEST-source", []byte(args[3]))
+		var catalog struct { Name string }
+		if json.Unmarshal(read(args[3], ".agents/plugins/marketplace.json"), &catalog) != nil || catalog.Name == "" { fail() }
+		state.Marketplaces[catalog.Name] = args[3]
 	} else if len(args) == 4 && args[0] == "plugin" && args[1] == "add" && args[3] == "--json" {
-		if !strings.Contains(args[2], "@") { fail() }
-		write(root, "TEST-plugin", []byte(args[2]))
+		name, market, ok := strings.Cut(args[2], "@")
+		source := state.Marketplaces[market]
+		if !ok || name != "agent-notify" || market == "" || source == "" { fail() }
+		state.Installed[args[2]] = entry{Source:source, Version:version(source)}
 	} else if len(args) == 4 && args[0] == "plugin" && args[1] == "remove" && args[3] == "--json" {
-		id, err := os.ReadFile(filepath.Join(root, "TEST-plugin"))
-		if err != nil || string(id) != args[2] { fail() }
-		if os.Remove(filepath.Join(root, "TEST-plugin")) != nil { fail() }
+		if _, ok := state.Installed[args[2]]; !ok { absent() }
+		delete(state.Installed, args[2])
 	} else if len(args) == 5 && args[0] == "plugin" && args[1] == "marketplace" && (args[2] == "remove" || args[2] == "update") && args[4] == "--json" {
-		if args[2] == "remove" { _ = os.Remove(filepath.Join(root, "TEST-source")) }
+		if _, ok := state.Marketplaces[args[3]]; !ok { absent() }
+		if args[2] == "remove" {
+			for id := range state.Installed {
+				if strings.HasSuffix(id, "@"+args[3]) { fail() }
+			}
+			delete(state.Marketplaces, args[3])
+		}
 	} else if len(args) == 3 && args[0] == "plugin" && args[1] == "list" && args[2] == "--json" {
 		entries := []any{}
-		if _, err := os.Stat(filepath.Join(root, "TEST-plugin")); err == nil {
-			id, source, ver := installed(root)
-			name, market, _ := strings.Cut(id, "@")
+		keys := make([]string, 0, len(state.Installed))
+		for id := range state.Installed { keys = append(keys, id) }
+		sort.Strings(keys)
+		for _, id := range keys {
+			item := state.Installed[id]
+			name, market, ok := strings.Cut(id, "@")
+			if !ok || name != "agent-notify" || market == "" || !filepath.IsAbs(item.Source) || item.Version == "" { fail() }
 			entries = append(entries, map[string]any{"pluginId":id,"name":name,"marketplaceName":market,
-				"installed":true,"enabled":true,"version":ver,"source":map[string]any{"source":"local","path":source}})
+				"installed":true,"enabled":true,"version":item.Version,"source":map[string]any{"source":"local","path":item.Source}})
 		}
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"installed":entries})
 		return
 	} else { fail() }
+	save(root, state)
 	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{})
 }`
