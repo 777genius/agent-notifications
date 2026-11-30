@@ -116,6 +116,25 @@ func uninstall(ctx context.Context, req Request, snap installruntime.InstalledSn
 		reservation := *snap.Ledger.PendingMutation
 		out.reservation = &reservation
 	}
+	uapNotifyAgents, claudeDirect, splitErr := splitClaudeDirectMCP(ctx, req, notifyAgents)
+	if splitErr != nil {
+		out.Outcome, out.Reason = "incomplete", splitErr.Error()
+		return out, splitErr
+	}
+	claudeDirectRegistered := false
+	if claudeDirect {
+		facts, mcpPath, err := preflightClaudeDirectMCP(ctx, req, snap, runtimeRoot, true)
+		if err != nil {
+			out.Targets = append(out.Targets, TargetResult{
+				Client: string(portable.Claude), Unit: "direct-mcp", Outcome: "incomplete",
+				Reason: err.Error(), ConfigPath: mcpPath,
+			})
+			out.Outcome, out.Reason = "incomplete", claudeDirectMCPFailureReason(err)
+			return out, err
+		}
+		claudeDirectRegistered = facts.Registered
+	}
+	notifyAgents = uapNotifyAgents
 	mat := portablesetup.Materializer{}
 	id := portablesetup.Identity{}
 	if len(notifyAgents) > 0 {
@@ -185,7 +204,10 @@ func uninstall(ctx context.Context, req Request, snap installruntime.InstalledSn
 			}
 			notifyAgents = managedNotify
 		}
-		if len(hookAgents) == 0 && len(notifyAgents) == 0 {
+		if claudeDirect && !claudeDirectRegistered {
+			claudeDirect = false
+		}
+		if len(hookAgents) == 0 && len(notifyAgents) == 0 && !claudeDirect {
 			out.Outcome, out.Reason = "cancelled", "empty_units"
 			reportProgress(req, "complete")
 			return out, nil
@@ -227,7 +249,7 @@ func uninstall(ctx context.Context, req Request, snap installruntime.InstalledSn
 		}
 	}
 	reportProgress(req, "preflight")
-	snap, reservation, err := publishWizardIntent(ctx, req, snap, runtimeRoot, hookAgents, notifyAgents, portablePresent)
+	snap, reservation, err := publishWizardIntentWithDirectClaude(ctx, req, snap, runtimeRoot, hookAgents, notifyAgents, claudeDirect, portablePresent)
 	out.reservation = reservation
 	if err != nil {
 		if errors.Is(err, portablesetup.ErrConcurrentChange) {
@@ -278,7 +300,32 @@ func uninstall(ctx context.Context, req Request, snap installruntime.InstalledSn
 		out.Generation = generation
 		return out, nil
 	}
+	removeDirectClaude := func(current Result) (Result, error) {
+		if !claudeDirect {
+			return current, nil
+		}
+		currentSnap, snapErr := readWizardSnapshot(req.ControlRoot, current.reservation)
+		if snapErr != nil {
+			current.Outcome, current.Reason = "incomplete", snapErr.Error()
+			return current, snapErr
+		}
+		target, gen, applyErr := applyClaudeDirectMCP(ctx, req, currentSnap, runtimeRoot, current.reservation, true)
+		current.Targets = append(current.Targets, target)
+		if applyErr != nil {
+			current.Outcome, current.Reason = "incomplete", claudeDirectMCPFailureReason(applyErr)
+			return current, applyErr
+		}
+		current.Generation = gen
+		return current, nil
+	}
 	if len(notifyAgents) == 0 {
+		if claudeDirect {
+			reportProgress(req, "agent-notify")
+			out, err = removeDirectClaude(out)
+			if err != nil {
+				return out, err
+			}
+		}
 		out, err = removeHooks(out)
 		if err != nil || out.Outcome == "incomplete" || out.Outcome == "invalid" {
 			return out, err
@@ -288,6 +335,10 @@ func uninstall(ctx context.Context, req Request, snap installruntime.InstalledSn
 		return out, nil
 	}
 	if id.InstallationID == "" {
+		out, err = removeDirectClaude(out)
+		if err != nil {
+			return out, err
+		}
 		out, err = removeHooks(out)
 		if err != nil || out.Outcome == "incomplete" || out.Outcome == "invalid" {
 			return out, err
@@ -309,6 +360,10 @@ func uninstall(ctx context.Context, req Request, snap installruntime.InstalledSn
 				out.Outcome, out.Reason = "incomplete", err.Error()
 				return out, err
 			}
+		}
+		out, err = removeDirectClaude(out)
+		if err != nil {
+			return out, err
 		}
 		out, err = removeHooks(out)
 		if err != nil || out.Outcome == "incomplete" || out.Outcome == "invalid" {
@@ -367,6 +422,10 @@ func uninstall(ctx context.Context, req Request, snap installruntime.InstalledSn
 			return out, err
 		}
 		out.Generation = generation
+		out, err = removeDirectClaude(out)
+		if err != nil {
+			return out, err
+		}
 		out, err = removeHooks(out)
 		if err != nil || out.Outcome == "incomplete" || out.Outcome == "invalid" {
 			return out, err
@@ -431,6 +490,10 @@ func uninstall(ctx context.Context, req Request, snap installruntime.InstalledSn
 		}
 		out.Generation = generation
 	}
+	out, err = removeDirectClaude(out)
+	if err != nil {
+		return out, err
+	}
 	out, err = removeHooks(out)
 	if err != nil || out.Outcome == "incomplete" || out.Outcome == "invalid" {
 		return out, err
@@ -474,7 +537,7 @@ func retainedProfileDataRoot(mat portablesetup.Materializer, installationID, rec
 func uninstallOutcome(out Result, absentReason string) Result {
 	out.Outcome, out.Reason = "unchanged", absentReason
 	for _, target := range out.Targets {
-		if (target.Unit == "hooks" || target.Unit == "agent-notify") && target.Outcome == "completed" {
+		if (target.Unit == "hooks" || target.Unit == "agent-notify" || target.Unit == "direct-mcp") && target.Outcome == "completed" {
 			out.Outcome, out.Reason = "completed", ""
 			break
 		}

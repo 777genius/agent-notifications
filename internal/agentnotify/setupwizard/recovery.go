@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/777genius/agent-notifications/install/uapinstaller"
@@ -288,6 +289,9 @@ func restoreOmittedFromIntent(req Request, agents []portable.Integration, intent
 			} else if existing != target.DataReceiptID {
 				return req, agents, portablesetup.ErrIntentConflict
 			}
+		}
+		if target.Client == "claude" && slices.Contains(target.Units, "direct-mcp") {
+			req.claudeDirectMCPIntent = true
 		}
 		if target.MCPConfig != "" {
 			if req.MCPConfig == nil {

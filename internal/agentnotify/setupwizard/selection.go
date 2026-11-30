@@ -265,6 +265,9 @@ func preserveLiveUnits(ctx context.Context, req Request, agents []portable.Integ
 				}
 			}
 		}
+		if !notifyLive["claude"] && hasInstalledClaudeDirectMCP(ctx, req) {
+			notifyLive["claude"] = true
+		}
 	}
 	for _, agent := range agents {
 		if req.Hooks == nil && perClientHooks(req, agent) == nil {

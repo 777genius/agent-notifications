@@ -209,7 +209,7 @@ if [ "$SKIP_AGENT_NOTIFY" != true ]; then
     if [ -n "$claude_home" ]; then
       wizard+=(--claude-mcp-config "$claude_home/.claude.json")
     fi
-    claude_exec=$(command -v claude 2>/dev/null || true)
+    claude_exec=$(type -P claude 2>/dev/null || whence -p claude 2>/dev/null || command -v claude 2>/dev/null || true)
     case "$claude_exec" in
       /*|[A-Za-z]:/*|[A-Za-z]:\\*) wizard+=(--claude-executable "$claude_exec" --client-executable "$claude_exec") ;;
     esac

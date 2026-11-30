@@ -112,7 +112,7 @@ func InstallOrUpdate(ctx context.Context, req Request, preserveExistingUnits boo
 		expected := before.Generation
 		req.BootstrapExpectedGeneration = &expected
 	}
-	if req.PackageRoot == "" {
+	if req.PackageRoot == "" && !allNotifyAgentsDirectClaude(ctx, req) {
 		pinned, err := PinCurrentReleasePackage(ctx, req)
 		if err != nil {
 			return Result{Action: string(req.Action), Outcome: "incomplete", Reason: "package_acquisition_failed"}, err
@@ -297,6 +297,12 @@ func verifyInstallOrUpdate(ctx context.Context, req Request, result Result) (Res
 	installed := map[string]bool{}
 	for _, target := range view.Targets {
 		if target.Unit == "agent-notify" && target.Outcome == "installed" {
+			installed[target.Client] = true
+		}
+		// Inspect only reports direct-mcp installed after clientsetup
+		// validates managed ownership for that config path, so it is
+		// lifecycle evidence regardless of the current skills/ shape.
+		if target.Client == "claude" && target.Unit == "direct-mcp" && target.Outcome == "installed" {
 			installed[target.Client] = true
 		}
 	}
