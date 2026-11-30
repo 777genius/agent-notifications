@@ -14,11 +14,6 @@ import (
 // phases. It preserves opt-outs and the original policy fences across every
 // phase; the caller owns argument parsing, confirmation and presentation.
 func InstallOrUpdate(ctx context.Context, req Request, preserveExistingUnits bool) (result Result, err error) {
-	if ctx != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = withClientSetupDeadline(ctx)
-		defer cancel()
-	}
 	applyHostSnapshots(&req)
 	var migration *StateMigrationOutcome
 	var committed []TargetResult
@@ -69,7 +64,9 @@ func InstallOrUpdate(ctx context.Context, req Request, preserveExistingUnits boo
 	}
 	inspect := req
 	inspect.Action = ActionInspect
-	before, inspectErr := Run(ctx, inspect)
+	inspectCtx, cancelInspect := withClientSetupDeadline(ctx)
+	before, inspectErr := Run(inspectCtx, inspect)
+	cancelInspect()
 	if inspectErr != nil {
 		before.Action = string(req.Action)
 		return before, inspectErr
@@ -124,6 +121,11 @@ func InstallOrUpdate(ctx context.Context, req Request, preserveExistingUnits boo
 			return Result{Action: string(req.Action), Outcome: "incomplete", Reason: "package_acquisition_failed"}, err
 		}
 		req = pinned
+	}
+	if ctx != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = withClientSetupDeadline(ctx)
+		defer cancel()
 	}
 	// A group update can expose another behind client only after the first
 	// binding moves. Replan the original selection until every selected client
