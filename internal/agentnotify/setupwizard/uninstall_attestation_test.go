@@ -16,6 +16,7 @@ import (
 	"github.com/777genius/agent-notifications/internal/agentnotify/portablesetup"
 	"github.com/777genius/agent-notifications/internal/installruntime"
 	"github.com/777genius/agent-notifications/internal/testenv"
+	processadapter "github.com/777genius/plugin-kit-ai/install/integrationctl/adapters/process"
 )
 
 // A real native-list observation changes a resumed uninstall from unattested to
@@ -38,7 +39,9 @@ func TestUninstallStopsWhenObservedAttestationCannotBePersisted(t *testing.T) {
 		t.Fatal(err)
 	}
 	uapRoot := filepath.Join(root, "uap")
-	mat, err := portablesetup.NewMaterializer(portablesetup.UAPRoots{StateFile: filepath.Join(uapRoot, "state", "state-v2.json"), LockFile: filepath.Join(uapRoot, "state", "mutation.lock"), OperationsDir: filepath.Join(uapRoot, "state", "operations"), PluginDataBase: filepath.Join(uapRoot, "plugin-data"), ManagedRoot: filepath.Join(uapRoot, "managed"), HelperExecutable: probe})
+	// This test needs an actually registered synthetic Codex plugin, not the
+	// materializer's manual activation mode (nil runner).
+	mat, err := portablesetup.NewMaterializer(portablesetup.UAPRoots{StateFile: filepath.Join(uapRoot, "state", "state-v2.json"), LockFile: filepath.Join(uapRoot, "state", "mutation.lock"), OperationsDir: filepath.Join(uapRoot, "state", "operations"), PluginDataBase: filepath.Join(uapRoot, "plugin-data"), ManagedRoot: filepath.Join(uapRoot, "managed"), HelperExecutable: probe, CodexRunner: processadapter.OS{}})
 	if err != nil {
 		t.Fatal(err)
 	}
