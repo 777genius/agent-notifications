@@ -14,6 +14,12 @@ import (
 // phases. It preserves opt-outs and the original policy fences across every
 // phase; the caller owns argument parsing, confirmation and presentation.
 func InstallOrUpdate(ctx context.Context, req Request, preserveExistingUnits bool) (result Result, err error) {
+	if ctx != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = withClientSetupDeadline(ctx)
+		defer cancel()
+	}
+	applyHostSnapshots(&req)
 	var migration *StateMigrationOutcome
 	var committed []TargetResult
 	var preserved []string
@@ -276,6 +282,8 @@ func validInstallOrUpdateActions(selected []string, next []NextAction) bool {
 }
 
 func verifyInstallOrUpdate(ctx context.Context, req Request, result Result) (Result, error) {
+	ctx, cancel := withClientSetupDeadline(ctx)
+	defer cancel()
 	inspect := req
 	inspect.Action = ActionInspect
 	view, err := Run(ctx, inspect)

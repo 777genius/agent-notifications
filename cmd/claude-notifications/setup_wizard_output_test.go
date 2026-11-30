@@ -314,3 +314,24 @@ func TestSetupWizardActionableFailureDescriptions(t *testing.T) {
 		})
 	}
 }
+
+func TestSetupWizardHumanIncompleteReportsDirectMCPRegistration(t *testing.T) {
+	for _, outcome := range []string{"completed", "installed"} {
+		t.Run(outcome, func(t *testing.T) {
+			var out bytes.Buffer
+			result := setupwizard.Result{Action: "install", Outcome: "incomplete", Targets: []setupwizard.TargetResult{
+				{Client: "claude", Unit: "direct-mcp", Outcome: outcome},
+				{Client: "codex", Unit: "agent-notify", Outcome: "completed", Materialization: "materialized", Activation: "verified"},
+			}}
+			writeSetupWizardResult(&out, false, result, nil)
+			for _, want := range []string{"Claude  MCP registration saved", "Codex  registration saved; activation verified"} {
+				if !strings.Contains(out.String(), want) {
+					t.Fatalf("missing %q in %s", want, out.String())
+				}
+			}
+			if strings.Contains(out.String(), "Claude  activation verified") {
+				t.Fatal(out.String())
+			}
+		})
+	}
+}

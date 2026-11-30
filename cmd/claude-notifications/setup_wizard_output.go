@@ -195,6 +195,8 @@ func writeSetupWizardIncomplete(out io.Writer, result setupwizard.Result) {
 			if target.Outcome == "completed" || target.Outcome == "installed" {
 				state = "hooks installed"
 			}
+		} else if target.Unit == "direct-mcp" && (target.Outcome == "completed" || target.Outcome == "installed") {
+			state = "MCP registration saved"
 		} else if target.Materialization == "materialized" || target.Materialization == "degraded" {
 			state = "registration saved; " + state
 		}

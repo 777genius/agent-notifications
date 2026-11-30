@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/777genius/agent-notifications/install/uapinstaller"
@@ -58,6 +59,19 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 			plan.annotations = append(plan.annotations, stateMigrationSummary(migration))
 		}
 	}
+	uapNotifyAgents, claudeDirect, splitErr := splitClaudeDirectMCP(ctx, req, ev.notifyAgents)
+	if splitErr != nil {
+		ev.out.Outcome, ev.out.Reason = "incomplete", splitErr.Error()
+		plan.Result = attachWizardCommand(req, ev.out)
+		return plan, splitErr
+	}
+	if slices.Contains(ev.notifyAgents, portable.Claude) {
+		req.claudeMCPRoute = claudeMCPRouteUAP
+		if claudeDirect {
+			req.claudeMCPRoute = claudeMCPRouteDirect
+		}
+		plan.Request = req
+	}
 	if req.Action == ActionInstall || req.Action == ActionUpdate || req.Action == ActionRepair {
 		var releasePackage func()
 		defer func() {
@@ -65,12 +79,6 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 				releasePackage()
 			}
 		}()
-		uapNotifyAgents, claudeDirect, splitErr := splitClaudeDirectMCP(ctx, req, ev.notifyAgents)
-		if splitErr != nil {
-			ev.out.Outcome, ev.out.Reason = "incomplete", splitErr.Error()
-			plan.Result = attachWizardCommand(req, ev.out)
-			return plan, splitErr
-		}
 		for _, agent := range uapNotifyAgents {
 			if !explicitAbs(clientConfig(req, agent)) {
 				ev.out.Outcome, ev.out.Reason = "incomplete", "client_config_required"

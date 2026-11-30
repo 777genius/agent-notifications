@@ -275,9 +275,13 @@ func install(ctx context.Context, req Request, snap installruntime.InstalledSnap
 			return out, fmt.Errorf("retained source digest is missing after switch")
 		}
 		out.InstallationID = id.InstallationID
-		out.Outcome, out.Reason = "completed", "retained_source_updated"
-		reportProgress(req, "complete")
-		return out, nil
+		out.Reason = "retained_source_updated"
+		if !claudeDirect {
+			out.Outcome = "completed"
+			reportProgress(req, "complete")
+			return out, nil
+		}
+		uapNotifyAgents = nil // The retained source switch completes the UAP portion.
 	}
 	reportProgress(req, "agent-notify")
 	generation := snap.Ledger.Generation

@@ -16,6 +16,14 @@ import (
 	"github.com/777genius/agent-notifications/internal/installruntime"
 )
 
+type claudeMCPRoute uint8
+
+const (
+	claudeMCPRouteUnspecified claudeMCPRoute = iota
+	claudeMCPRouteUAP
+	claudeMCPRouteDirect
+)
+
 const claudeSymlinkSkillsWarning = "Claude portable skill projection skipped because the Claude skills directory is a symlink; registered MCP server directly in .claude.json"
 
 // claudeConfigIsPhysicalDir reports whether ClaudeConfig is a physical
@@ -150,8 +158,11 @@ func splitClaudeDirectMCP(ctx context.Context, req Request, notifyAgents []porta
 		}
 		return uapAgents
 	}
-	if req.claudeDirectMCPIntent {
-		if !claudeConfigIsPhysicalDir(req.ClaudeConfig) {
+	switch req.claudeMCPRoute {
+	case claudeMCPRouteUAP:
+		return notifyAgents, false, nil
+	case claudeMCPRouteDirect:
+		if req.ClaudeConfig != "" && !claudeConfigIsPhysicalDir(req.ClaudeConfig) {
 			return notifyAgents, false, fmt.Errorf("%w: Claude profile is not a physical directory", ErrRefused)
 		}
 		return stripClaude(), true, nil
@@ -326,6 +337,8 @@ func hasInstalledClaudeDirectMCP(ctx context.Context, req Request) bool {
 	}
 	probe := req
 	probe.Action = ActionInstall
-	facts, _, err := preflightClaudeDirectMCP(ctx, probe, snap, runtimeRoot, false)
-	return err == nil && facts.Registered && facts.ClaudeSymlinkFallback
+	facts, _, _ := preflightClaudeDirectMCP(ctx, probe, snap, runtimeRoot, false)
+	// Keep the validated fallback route even when the config has become
+	// unreadable. The action's direct preflight will report the config error.
+	return facts.Registered && facts.ClaudeSymlinkFallback
 }

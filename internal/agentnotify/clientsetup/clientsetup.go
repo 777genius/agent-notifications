@@ -161,8 +161,10 @@ func Apply(ctx context.Context, r Request) (Result, error) { return apply(ctx, r
 type Inspection struct {
 	Registered bool
 	// RegistrationPresent is actual owned transport presence, independent of its receipt.
-	RegistrationPresent   bool
-	SkillProjected        bool
+	RegistrationPresent bool
+	SkillProjected      bool
+	// ClaudeSymlinkFallback reflects a validated receipt even if reading
+	// or validating the client's configuration subsequently fails.
 	ClaudeSymlinkFallback bool
 }
 

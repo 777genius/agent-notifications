@@ -1,14 +1,18 @@
 package setupwizard
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/777genius/agent-notifications/internal/agentnotify/portable"
 	"github.com/777genius/agent-notifications/internal/agentnotify/portablesetup"
+	"github.com/777genius/agent-notifications/internal/installruntime"
 )
 
 func TestWizardClaudeSymlinkSkillsRegistersDirectMCP(t *testing.T) {
@@ -475,7 +479,7 @@ func TestWizardClaudeSymlinkSkillsOtherProfileUAPDoesNotSuppressFallback(t *test
 	}
 
 	// Profile B: symlinked skills/ sharing the same installer state.
-	profileB := filepath.Join(root, "claude-profile-b")
+	profileB := filepath.Join(profileA, "work")
 	sharedSkills := filepath.Join(root, "shared-skills-b")
 	for _, dir := range []string{profileB, sharedSkills} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -585,7 +589,7 @@ func TestWizardClaudeDirectMCPResumeUsesConfirmedRouteWithoutReceipt(t *testing.
 	}
 	config := filepath.Join(profile, ".claude.json")
 	agents := []portable.Integration{portable.Claude}
-	intent := portablesetup.Intent{Targets: []portablesetup.IntentTarget{{
+	intent := portablesetup.Intent{Stage: "confirmed", Targets: []portablesetup.IntentTarget{{
 		Client: "claude", Profile: profile, Units: []string{"direct-mcp"}, MCPConfig: config,
 	}}}
 	req := Request{Action: ActionInstall, Agents: []string{"claude"}}
@@ -775,5 +779,256 @@ func TestWizardClaudeDirectMCPSurvivesSkillsSymlinkToPhysical(t *testing.T) {
 	sharedEntries, err := os.ReadDir(sharedSkills)
 	if err != nil || len(sharedEntries) != 1 || sharedEntries[0].Name() != "existing-skill.md" {
 		t.Fatalf("former shared skills target changed: %+v err=%v", sharedEntries, err)
+	}
+}
+
+func claudeRouteTestRequest(t *testing.T, symlinkSkills bool) Request {
+	t.Helper()
+	control, runtime, global, _, _ := managedRuntime(t)
+	profile := t.TempDir()
+	skills := filepath.Join(profile, "skills")
+	if symlinkSkills {
+		if err := os.Symlink(t.TempDir(), skills); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+	} else if err := os.Mkdir(skills, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return Request{
+		Action: ActionInstall, Agents: []string{"claude"}, Hooks: boolPtr(false),
+		ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global, ClaudeConfig: profile,
+	}
+}
+
+func TestWizardClaudePlanFreezesRouteAcrossSkillsChanges(t *testing.T) {
+	t.Run("confirmed direct MCP with physical skills", func(t *testing.T) {
+		ctx := testCtx(t)
+		req := claudeRouteTestRequest(t, true)
+		plan, err := Plan(ctx, req)
+		if err != nil || !plan.Ready || !strings.Contains(plan.Text, "claude-direct-mcp=") {
+			t.Fatalf("direct plan: %+v %v", plan, err)
+		}
+		skills := filepath.Join(req.ClaudeConfig, "skills")
+		if err := os.Remove(skills); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(skills, 0700); err != nil {
+			t.Fatal(err)
+		}
+		plan.Request.Yes = true
+		got, err := Run(ctx, plan.Request)
+		if err != nil || got.Outcome != "completed" || !hasInstalledClaudeDirectMCP(ctx, req) {
+			t.Fatalf("confirmed direct MCP: %+v %v", got, err)
+		}
+	})
+
+	t.Run("confirmed UAP with symlinked skills", func(t *testing.T) {
+		ctx := testCtx(t)
+		req := claudeRouteTestRequest(t, false)
+		req.PackageRoot = filepath.Join(filepath.Dir(req.ControlRoot), "package")
+		req.Helper = buildProbe(t)
+		req.ClientExecutable = req.Helper
+		req.ClaudeRunner = listingRunner{configRoot: req.ClaudeConfig}
+		writePackage(t, req.PackageRoot, req.Helper)
+		plan, err := Plan(ctx, req)
+		if err != nil || !plan.Ready || strings.Contains(plan.Text, "claude-direct-mcp=") {
+			t.Fatalf("UAP plan: %+v %v", plan, err)
+		}
+		skills := filepath.Join(req.ClaudeConfig, "skills")
+		if err := os.Remove(skills); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(t.TempDir(), skills); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		plan.Request.Yes = true
+		got, err := Run(ctx, plan.Request)
+		if err == nil || got.Outcome == "completed" || hasInstalledClaudeDirectMCP(ctx, req) {
+			t.Fatalf("confirmed UAP switched routes after skills changed: %+v %v", got, err)
+		}
+	})
+}
+
+func TestInstallOrUpdateClaudeConfigSnapshotSkipsPackageFetch(t *testing.T) {
+	req := claudeRouteTestRequest(t, true)
+	req.Yes = true
+	req.EnvClaudeConfig, req.ClaudeConfig = req.ClaudeConfig, ""
+	req.DefaultReleaseVersion = "1.43.0"
+	called := false
+	req.PackageFetcher = func(context.Context, string) ([]byte, error) {
+		called = true
+		return nil, errors.New("unexpected release package fetch")
+	}
+	got, err := InstallOrUpdate(testCtx(t), req, true)
+	if err != nil || got.Outcome != "completed" || called {
+		t.Fatalf("install with CLAUDE_CONFIG_DIR: outcome=%q reason=%q fetched=%t err=%v", got.Outcome, got.Reason, called, err)
+	}
+	if _, err := os.Stat(filepath.Join(req.EnvClaudeConfig, ".claude.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstallOrUpdateClaudeDirectWithoutContextDeadline(t *testing.T) {
+	req := claudeRouteTestRequest(t, true)
+	req.Yes = true
+	for _, phase := range []string{"install", "reinstall"} {
+		t.Run(phase, func(t *testing.T) {
+			got, err := InstallOrUpdate(context.Background(), req, true)
+			if err != nil || got.Outcome != "completed" {
+				t.Fatalf("direct MCP with no caller deadline: %+v %v", got, err)
+			}
+			if verified, err := verifyInstallOrUpdate(context.Background(), req, got); err != nil || verified.Outcome != "completed" {
+				t.Fatalf("verify direct MCP with no caller deadline: %+v %v", verified, err)
+			}
+		})
+	}
+}
+
+func TestWizardClaudeFallbackReceiptPreservesConfigFailure(t *testing.T) {
+	for _, problem := range []string{"invalid JSON", "directory", "symlink"} {
+		t.Run(problem, func(t *testing.T) {
+			ctx := testCtx(t)
+			req := claudeRouteTestRequest(t, true)
+			req.Yes = true
+			if installed, err := Run(ctx, req); err != nil || installed.Outcome != "completed" {
+				t.Fatalf("install fallback: %+v %v", installed, err)
+			}
+			skills := filepath.Join(req.ClaudeConfig, "skills")
+			if err := os.Remove(skills); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(skills, 0700); err != nil {
+				t.Fatal(err)
+			}
+			config := filepath.Join(req.ClaudeConfig, ".claude.json")
+			switch problem {
+			case "invalid JSON":
+				if err := os.WriteFile(config, []byte("{"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "directory":
+				if err := os.Remove(config); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(config, 0700); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				original := filepath.Join(req.ClaudeConfig, "original.json")
+				if err := os.Rename(config, original); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(original, config); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, action := range []Action{ActionUpdate, ActionRepair, ActionUninstall} {
+				retry := req
+				retry.Action, retry.Hooks = action, nil
+				got, err := Run(ctx, retry)
+				if err == nil || got.Outcome != "incomplete" || got.Reason != "direct_mcp_failed" ||
+					!slices.ContainsFunc(got.Targets, func(target TargetResult) bool {
+						return target.Unit == "direct-mcp" && target.ConfigPath == config && target.Outcome == "incomplete"
+					}) {
+					t.Fatalf("%s must report the fallback config failure: %+v %v", action, got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestWizardRetainedUpdateAppliesSelectedClaudeDirectMCP(t *testing.T) {
+	ctx := testCtx(t)
+	req, statePath, sentinel, _ := prepareRetainedCodexWizard(t, ctx)
+	claude := Request{
+		Action: ActionInstall, Agents: []string{"claude"}, Yes: true, Hooks: boolPtr(false),
+		ControlRoot: req.ControlRoot, RuntimeRoot: req.RuntimeRoot, ClaudeConfig: t.TempDir(),
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(claude.ClaudeConfig, "skills")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if got, err := Run(ctx, claude); err != nil || got.Outcome != "completed" {
+		t.Fatalf("install fallback: %+v %v", got, err)
+	}
+	config := filepath.Join(claude.ClaudeConfig, ".claude.json")
+	// Leave the receipt intact and remove the transport so applying Update is observable.
+	if err := os.WriteFile(config, []byte(`{"keep":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	req.Action, req.Agents, req.ClaudeConfig = ActionUpdate, []string{"claude", "codex"}, claude.ClaudeConfig
+	plan, err := Plan(ctx, req)
+	if err != nil || !plan.Ready || !strings.Contains(plan.Text, "metadata-only") || !strings.Contains(plan.Text, "claude-direct-mcp=") {
+		t.Fatalf("mixed update plan: %+v %v", plan, err)
+	}
+	plan.Request.Yes = true
+	got, err := Run(ctx, plan.Request)
+	if err != nil || got.Outcome != "completed" || got.Reason != "retained_source_updated" ||
+		!slices.ContainsFunc(got.Targets, func(target TargetResult) bool {
+			return target.Client == "claude" && target.Unit == "direct-mcp" && target.Outcome == "completed"
+		}) {
+		t.Fatalf("mixed retained update: %+v %v", got, err)
+	}
+	if body, err := os.ReadFile(config); err != nil || !strings.Contains(string(body), "agent-notifications") {
+		t.Fatalf("Claude MCP transport was not restored: %q %v", body, err)
+	}
+	if got := installationIDFromState(t, statePath); got != req.InstallationID || len(LiveNotifyClients(req.ControlRoot, req.Agents)) != 0 {
+		t.Fatalf("retained installation changed identity or gained a UAP binding: %s", got)
+	}
+	if body, err := os.ReadFile(sentinel); err != nil || string(body) != "retain\n" {
+		t.Fatalf("retained data changed: %q %v", body, err)
+	}
+}
+
+func TestWizardClaudeResumeKeepsUAPRemovalRoute(t *testing.T) {
+	ctx := testCtx(t)
+	req := claudeRouteTestRequest(t, false)
+	req.Yes = true
+	req.PackageRoot = filepath.Join(filepath.Dir(req.ControlRoot), "package")
+	req.Helper = buildProbe(t)
+	req.ClientExecutable = req.Helper
+	req.ClaudeRunner = listingRunner{configRoot: req.ClaudeConfig}
+	writePackage(t, req.PackageRoot, req.Helper)
+	installed, err := Run(ctx, req)
+	if err != nil || installed.Outcome != "completed" {
+		t.Fatalf("install UAP Claude: %+v %v", installed, err)
+	}
+	req.Action, req.InstallationID = ActionUninstall, installed.InstallationID
+	snap, err := installruntime.ReadInstalledSnapshot(req.ControlRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mat, err := materializer(req, snap, req.RuntimeRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := identity(req, snap, req.RuntimeRoot, mat, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents := []portable.Integration{portable.Claude}
+	if err := reserveClientBindings(&req, mat, agents); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareUninstallBindings(&req, snap, mat, id, agents); err != nil {
+		t.Fatal(err)
+	}
+	targets := attachKnownReceipts(req, snap, req.RuntimeRoot, wizardIntentTargets(req, nil, agents))
+	targets[0].Units = []string{"direct-mcp"}
+	plantPendingIntent(t, ctx, req.ControlRoot, req.RuntimeRoot, installed.Generation, portablesetup.Intent{
+		Version: 1, Action: "uninstall", Stage: "revoke-locator", ExpectedGeneration: installed.Generation,
+		Targets: targets,
+	})
+	retry := Request{Action: ActionUninstall, ControlRoot: req.ControlRoot, RuntimeRoot: req.RuntimeRoot,
+		ClientExecutable: req.ClientExecutable, Helper: req.Helper, ClaudeRunner: req.ClaudeRunner}
+	got, err := Run(ctx, retry)
+	if err != nil || got.Outcome != "completed" || !got.DataRetained ||
+		!slices.ContainsFunc(got.Targets, func(target TargetResult) bool {
+			return target.Client == "claude" && target.Unit == "agent-notify" && target.Outcome == "completed"
+		}) {
+		t.Fatalf("resume UAP removal: %+v %v", got, err)
+	}
+	snap, err = installruntime.ReadInstalledSnapshot(req.ControlRoot)
+	if err != nil || snap.Ledger.PendingMutation != nil || len(LiveNotifyClients(req.ControlRoot, []string{"claude"})) != 0 {
+		t.Fatalf("resume did not finish UAP removal: pending=%+v err=%v", snap.Ledger.PendingMutation, err)
 	}
 }
