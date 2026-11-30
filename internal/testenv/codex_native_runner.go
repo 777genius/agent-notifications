@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/777genius/plugin-kit-ai/install/integrationctl/adapters/process"
+	pluginports "github.com/777genius/plugin-kit-ai/install/integrationctl/agentplugins/ports"
 	"github.com/777genius/plugin-kit-ai/install/integrationctl/ports"
 )
 
@@ -22,6 +23,8 @@ type NativeCodexRunner struct {
 	}
 }
 
+var _ pluginports.CompletionCommandRunner = NativeCodexRunner{}
+
 func (r NativeCodexRunner) Run(ctx context.Context, command ports.Command) (ports.CommandResult, error) {
 	for _, value := range command.Env {
 		if strings.HasPrefix(value, "CODEX_HOME=") {
@@ -37,6 +40,12 @@ func (r NativeCodexRunner) RunDuplex(ctx context.Context, command ports.Command,
 
 func (r NativeCodexRunner) RunDuplexWithPlannedShutdown(ctx context.Context, command ports.Command, exchange func(io.Writer, io.Reader) error) error {
 	return r.OS.RunDuplexWithPlannedShutdown(ctx, command, exchange)
+}
+
+// RunDuplexToCompletion preserves the finite discovery contract: the real
+// supervisor requires natural process exit and owned cleanup, not just a reply.
+func (r NativeCodexRunner) RunDuplexToCompletion(ctx context.Context, command ports.Command, exchange func(io.Writer, io.Reader) error) error {
+	return r.OS.RunDuplexToCompletion(ctx, command, exchange)
 }
 
 func (r NativeCodexRunner) DuplexCapability() error {
