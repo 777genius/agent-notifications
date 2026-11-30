@@ -359,6 +359,10 @@ func cursorLinuxSourceQualification(kernel string) string {
 		// PR qualification candidate only: requires actual physical E2E PASS
 		// before merge or use as a published source evidence receipt.
 		return "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1018-aws-ext4:qualification-candidate"
+	case "7.0.0-1020-azure":
+		// Observed in hosted run 46349679439. Candidate only; require actual
+		// physical installed E2E PASS on this exact tuple before merge.
+		return "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1020-azure-ext4:qualification-candidate"
 	default:
 		return ""
 	}
