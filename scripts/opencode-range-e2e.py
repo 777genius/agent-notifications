@@ -252,10 +252,9 @@ def run(args, root, tag):
                     **startup_log_evidence(root / 'host.private.log'),
                 }, sort_keys=True), flush=True)
             else:
-                # The plugin's own diagnostic is a fixed, content-free line; show only it.
-                for line in (root / 'host.private.log').read_text(errors='replace').splitlines():
-                    if 'Agent Notifications' in line:
-                        print('host-diagnostic: ' + line[:300], flush=True)
+                # A matching substring does not prove that a native log line is safe.
+                print('range-host-diagnostic: ' + json.dumps(
+                    startup_log_evidence(root / 'host.private.log'), sort_keys=True), flush=True)
             raise
         finally:
             h.stop_official_host_tree(host)
