@@ -113,6 +113,34 @@ def provider_config(generation, port):
         'permission': {'bash': 'ask'}}
 
 
+def startup_error_code(error):
+    if isinstance(error, urllib.error.HTTPError):
+        return f'http_{error.code}' if isinstance(error.code, int) and 100 <= error.code <= 599 else 'http_error'
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, TimeoutError):
+        return 'timeout'
+    if isinstance(reason, ConnectionRefusedError):
+        return 'connection_refused'
+    if isinstance(reason, ConnectionResetError):
+        return 'connection_reset'
+    return 'transport_error'
+
+
+def startup_log_evidence(path):
+    # Native logs can contain credentials or paths. Emit only closed observations.
+    try:
+        with path.open('rb') as log:
+            log.seek(0, os.SEEK_END)
+            log.seek(max(0, log.tell() - 256 * 1024))
+            tail = log.read(256 * 1024)
+    except OSError:
+        return {'log_readable': False}
+    return {'log_readable': True,
+            'dependency_install_failed': b'background dependency install failed' in tail,
+            'plugin_load_failed': b'failed to load plugin' in tail,
+            'agent_notifications_diagnostic': b'Agent Notifications' in tail}
+
+
 def run(args, root, tag):
     version = tag[1:]
     generation = 'v1' if version.startswith('1.') else 'v2'
@@ -181,12 +209,16 @@ def run(args, root, tag):
             request('/session/' + sid + '/prompt_async', {'model': {'providerID': 'test', 'modelID': 'test'},
                                                          'parts': [{'type': 'text', 'text': 'TEST-range-turn'}]})
 
+    startup_observations = {}
+
     def ready():
         if host.poll() is not None:
             raise RuntimeError('official_host_exited')
         try:
             return request('/api/location' if generation == 'v2' else '/session') is not None
-        except (OSError, urllib.error.URLError):
+        except (OSError, urllib.error.URLError) as error:
+            code = startup_error_code(error)
+            startup_observations[code] = startup_observations.get(code, 0) + 1
             return None
 
     delivered = []
@@ -211,12 +243,19 @@ def run(args, root, tag):
                 delivered.append(name)
                 print('range-stage: ' + name + '-delivered', flush=True)
                 provider.mode = 'success'
-        except Exception:
-            # The plugin's own startup diagnostic is a fixed, content-free line; show only it.
+        except Exception as error:
             log.flush()
-            for line in (root / 'host.private.log').read_text(errors='replace').splitlines():
-                if 'Agent Notifications' in line:
-                    print('host-diagnostic: ' + line[:300], flush=True)
+            if isinstance(error, RuntimeError) and str(error) == 'native_startup_timeout':
+                print('range-startup-diagnostic: ' + json.dumps({
+                    'version': version, 'generation': generation,
+                    'observations': startup_observations,
+                    **startup_log_evidence(root / 'host.private.log'),
+                }, sort_keys=True), flush=True)
+            else:
+                # The plugin's own diagnostic is a fixed, content-free line; show only it.
+                for line in (root / 'host.private.log').read_text(errors='replace').splitlines():
+                    if 'Agent Notifications' in line:
+                        print('host-diagnostic: ' + line[:300], flush=True)
             raise
         finally:
             h.stop_official_host_tree(host)
