@@ -494,3 +494,9 @@ ELSE:
 3. **Plugins**: Extensible notifier/webhook system
 4. **Config Hot Reload**: Watch config file for changes
 5. **Testing**: Increase test coverage to 90%+
+
+## Paradev implementation reference (2026-12-02; advisory)
+
+[Central source-pinned research dossier](https://github.com/agent-teams-ai/engineering-research/blob/bac02d07ee3bce3a0b4b2efd318ce0510c9597e7/docs/competitors/competitor-watchlist.md#paradev-targeted-source-audit-2026-12-02) (PD-09/17). Study agent status, actionable attention, event/routine integration and reconnect. Compare existing notification classification, deduplication, routing, click-to-focus and delivery semantics; notification read or dismissal is not task completion.
+
+Reference only: inspected source and documented claims, no executed competitor benchmark or adoption. Reconcile current owner evidence, existing contracts and counterexamples before considering a change; no new implementation is authorized by this link.
