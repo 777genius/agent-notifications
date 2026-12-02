@@ -142,17 +142,32 @@ def startup_log_evidence(path):
 
 
 
+def v1_sdk_npm_command(env):
+    if sys.platform == 'win32':
+        # Invoke the npm CLI bundled with the selected Node installation directly.
+        # npm.cmd needs a command shell; fixture paths must stay literal argv.
+        node = shutil.which('node.exe', path=env['PATH'])
+        if not node:
+            raise RuntimeError('v1_sdk_npm_unavailable')
+        cli = Path(node).parent / 'node_modules' / 'npm' / 'bin' / 'npm-cli.js'
+        if not cli.is_file():
+            raise RuntimeError('v1_sdk_npm_unavailable')
+        return [node, str(cli)]
+    npm = shutil.which('npm', path=env['PATH'])
+    if not npm:
+        raise RuntimeError('v1_sdk_npm_unavailable')
+    return [npm]
+
+
 def seed_v1_sdk(root, paths, env, version):
     # V1 awaits Npm.install for both Global.Path.config and OPENCODE_CONFIG_DIR.
     # Its Arborist implementation skips reification when the declared dependency
     # is already locked and node_modules exists. Prepare the exact released SDK
     # using npm, not a stub, in the owned fixture only. This isolates the installed
-    # delivery check from native background package installation on POSIX.
+    # delivery check from native background package installation.
     if not re.fullmatch(r'1\.[0-9]+\.[0-9]+', version):
         raise RuntimeError('v1_sdk_version_invalid')
-    npm = shutil.which('npm', path=env['PATH'])
-    if not npm:
-        raise RuntimeError('v1_sdk_npm_unavailable')
+    npm = v1_sdk_npm_command(env)
     user_config, global_config = root / 'user.npmrc', root / 'global.npmrc'
     for config in (user_config, global_config):
         config.write_text('', encoding='utf-8')
@@ -161,7 +176,7 @@ def seed_v1_sdk(root, paths, env, version):
         directory.mkdir(mode=0o700, exist_ok=True)
         try:
             result = subprocess.run(
-                [npm, 'install', '--prefix', str(directory), '--save-exact',
+                [*npm, 'install', '--prefix', str(directory), '--save-exact',
                  '--ignore-scripts', '--no-audit', '--no-fund',
                  '--userconfig', str(user_config), '--globalconfig', str(global_config),
                  '--registry', 'https://registry.npmjs.org',
@@ -218,7 +233,7 @@ def run(args, root, tag):
                              capture_output=True, timeout=30)
     if probe.returncode or not re.search(r'(?<![0-9])' + re.escape(version) + r'(?![0-9])', probe.stdout):
         raise RuntimeError('official_version_unexpected')
-    if generation == 'v1' and sys.platform != 'win32':
+    if generation == 'v1':
         seed_v1_sdk(root, paths, env, version)
     provider = native.Endpoint()
     provider.version = version
