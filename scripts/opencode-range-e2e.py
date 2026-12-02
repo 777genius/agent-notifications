@@ -187,13 +187,13 @@ def run(args, root, tag):
         port = listener.getsockname()[1]
     auth = 'Basic ' + base64.b64encode(b'opencode:test-only').decode()
 
-    def request(endpoint, body=None, method=None):
+    def request(endpoint, body=None, method=None, timeout=35):
         req = urllib.request.Request(
             f'http://127.0.0.1:{port}' + endpoint, method=method,
             data=None if body is None else json.dumps(body).encode(),
             headers={'Content-Type': 'application/json', 'Authorization': auth,
                      'x-opencode-directory': str(paths['project'])})
-        with urllib.request.urlopen(req, timeout=35) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read()
             return json.loads(raw) if raw else None
 
@@ -211,11 +211,14 @@ def run(args, root, tag):
 
     startup_observations = {}
 
-    def ready():
+    def ready(tcp_only=False, timeout=35):
         if host.poll() is not None:
             raise RuntimeError('official_host_exited')
         try:
-            return request('/api/location' if generation == 'v2' else '/session') is not None
+            if tcp_only:
+                with socket.create_connection(('127.0.0.1', port), timeout=min(.3, timeout)):
+                    return True
+            return request('/api/location' if generation == 'v2' else '/session', timeout=timeout) is not None
         except (OSError, urllib.error.URLError) as error:
             code = startup_error_code(error)
             startup_observations[code] = startup_observations.get(code, 0) + 1
@@ -228,7 +231,42 @@ def run(args, root, tag):
                                 start_new_session=(sys.platform != 'win32'),
                                 creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == 'win32' else 0))
         try:
-            h.wait(ready, 70, 'native_startup_timeout')
+            if generation == 'v1':
+                # Match the native V1 client's initialization sequence before direct
+                # REST controls (see opencode-semantic-e2e.py). Keep the same startup
+                # budget, HTTP authentication, cold profile and all delivery checks.
+                deadline = time.monotonic() + 70
+
+                def remaining():
+                    seconds = deadline - time.monotonic()
+                    if seconds <= 0:
+                        raise RuntimeError('native_startup_timeout')
+                    return seconds
+
+                h.wait(lambda: ready(tcp_only=True, timeout=remaining()),
+                       remaining(), 'native_startup_timeout')
+                with webhook.lock:
+                    cursor = len(webhook.bodies)
+                print('range-stage: native-cli-startup', flush=True)
+                try:
+                    startup = subprocess.run(
+                        [str(binary), 'run', '--attach', f'http://127.0.0.1:{port}',
+                         '--dir', str(paths['project']), '--model', 'test/test',
+                         '--format', 'json', 'TEST-native-startup'],
+                        cwd=paths['project'], env=env, stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        timeout=remaining())
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError('native_startup_timeout') from None
+                if startup.returncode:
+                    raise RuntimeError('native_cli_startup_failed')
+                h.wait_for_delivery(webhook, 'task_complete', 'Task completed',
+                                    after=cursor, timeout=remaining())
+                print('range-stage: native-cli-startup-delivered', flush=True)
+                h.wait(lambda: ready(timeout=min(35, remaining())),
+                       remaining(), 'native_startup_timeout')
+            else:
+                h.wait(ready, 70, 'native_startup_timeout')
             # The plugin activates (runtime profile probe, clock calibration) after the host
             # answers; a loopback model reply is instant, so give activation time to finish.
             time.sleep(args.settle)
