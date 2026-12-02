@@ -66,6 +66,27 @@ class LinuxArchiveTest(unittest.TestCase):
 
 
 class V1SdkFixtureTest(unittest.TestCase):
+    def test_windows_npm_uses_literal_node_argv_and_requires_bundled_cli(self):
+        spec = importlib.util.spec_from_file_location(
+            'range_e2e', Path(__file__).with_name('opencode-range-e2e.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            node = Path(directory) / 'Node with spaces & symbols' / 'node.exe'
+            cli = node.parent / 'node_modules' / 'npm' / 'bin' / 'npm-cli.js'
+            env = {'PATH': str(node.parent)}
+            with patch.object(module.sys, 'platform', 'win32'), \
+                 patch.object(module.shutil, 'which', return_value=str(node)) as lookup:
+                with self.assertRaisesRegex(RuntimeError, 'v1_sdk_npm_unavailable'):
+                    module.v1_sdk_npm_command(env)
+                cli.parent.mkdir(parents=True)
+                cli.write_text('// fixture', encoding='utf-8')
+                self.assertEqual(module.v1_sdk_npm_command(env), [str(node), str(cli)])
+                lookup.assert_called_with('node.exe', path=env['PATH'])
+                lookup.return_value = None
+                with self.assertRaisesRegex(RuntimeError, 'v1_sdk_npm_unavailable'):
+                    module.v1_sdk_npm_command(env)
+
     def test_exact_sdk_and_lock_required_in_both_config_roots(self):
         spec = importlib.util.spec_from_file_location(
             'range_e2e', Path(__file__).with_name('opencode-range-e2e.py'))
