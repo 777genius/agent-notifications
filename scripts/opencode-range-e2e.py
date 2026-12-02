@@ -141,6 +141,49 @@ def startup_log_evidence(path):
             'agent_notifications_diagnostic': b'Agent Notifications' in tail}
 
 
+
+def seed_v1_sdk(root, paths, env, version):
+    # V1 awaits Npm.install for both Global.Path.config and OPENCODE_CONFIG_DIR.
+    # Its Arborist implementation skips reification when the declared dependency
+    # is already locked and node_modules exists. Prepare the exact released SDK
+    # using npm, not a stub, in the owned fixture only. This isolates the installed
+    # delivery check from native background package installation on POSIX.
+    if not re.fullmatch(r'1\.[0-9]+\.[0-9]+', version):
+        raise RuntimeError('v1_sdk_version_invalid')
+    npm = shutil.which('npm', path=env['PATH'])
+    if not npm:
+        raise RuntimeError('v1_sdk_npm_unavailable')
+    npm_config = root / 'npmrc'
+    npm_config.write_text('', encoding='utf-8')
+    package = '@opencode-ai/plugin'
+    for directory in (paths['config'] / 'opencode', paths['config']):
+        directory.mkdir(mode=0o700, exist_ok=True)
+        try:
+            result = subprocess.run(
+                [npm, 'install', '--prefix', str(directory), '--save-exact',
+                 '--ignore-scripts', '--no-audit', '--no-fund',
+                 '--userconfig', str(npm_config), '--globalconfig', str(npm_config),
+                 '--registry', 'https://registry.npmjs.org',
+                 '--cache', str(root / 'npm-cache'), f'{package}@{version}'],
+                cwd=directory, env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError('v1_sdk_install_timeout') from None
+        if result.returncode:
+            raise RuntimeError('v1_sdk_install_failed')
+        try:
+            manifest = json.loads((directory / 'node_modules' / package / 'package.json').read_text(encoding='utf-8'))
+            lock = json.loads((directory / 'package-lock.json').read_text(encoding='utf-8'))
+            locked = lock['packages']['node_modules/' + package]
+            declared = lock['packages']['']['dependencies'][package]
+            if (manifest['name'] != package or manifest['version'] != version or
+                    locked['version'] != version or declared != version or not locked.get('integrity')):
+                raise ValueError('unexpected SDK lock')
+        except (OSError, ValueError, KeyError, TypeError):
+            raise RuntimeError('v1_sdk_identity_unverified') from None
+    print('range-stage: exact-v1-sdk-prepared', flush=True)
+
+
 def run(args, root, tag):
     version = tag[1:]
     generation = 'v1' if version.startswith('1.') else 'v2'
@@ -174,6 +217,8 @@ def run(args, root, tag):
                              capture_output=True, timeout=30)
     if probe.returncode or not re.search(r'(?<![0-9])' + re.escape(version) + r'(?![0-9])', probe.stdout):
         raise RuntimeError('official_version_unexpected')
+    if generation == 'v1' and sys.platform != 'win32':
+        seed_v1_sdk(root, paths, env, version)
     provider = native.Endpoint()
     provider.version = version
     threading.Thread(target=provider.serve_forever, daemon=True).start()
