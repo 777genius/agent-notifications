@@ -153,8 +153,9 @@ def seed_v1_sdk(root, paths, env, version):
     npm = shutil.which('npm', path=env['PATH'])
     if not npm:
         raise RuntimeError('v1_sdk_npm_unavailable')
-    npm_config = root / 'npmrc'
-    npm_config.write_text('', encoding='utf-8')
+    user_config, global_config = root / 'user.npmrc', root / 'global.npmrc'
+    for config in (user_config, global_config):
+        config.write_text('', encoding='utf-8')
     package = '@opencode-ai/plugin'
     for directory in (paths['config'] / 'opencode', paths['config']):
         directory.mkdir(mode=0o700, exist_ok=True)
@@ -162,7 +163,7 @@ def seed_v1_sdk(root, paths, env, version):
             result = subprocess.run(
                 [npm, 'install', '--prefix', str(directory), '--save-exact',
                  '--ignore-scripts', '--no-audit', '--no-fund',
-                 '--userconfig', str(npm_config), '--globalconfig', str(npm_config),
+                 '--userconfig', str(user_config), '--globalconfig', str(global_config),
                  '--registry', 'https://registry.npmjs.org',
                  '--cache', str(root / 'npm-cache'), f'{package}@{version}'],
                 cwd=directory, env=env, stdin=subprocess.DEVNULL,
