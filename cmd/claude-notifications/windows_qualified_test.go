@@ -1,5 +1,3 @@
-//go:build windows
-
 package main
 
 import "github.com/777genius/agent-notifications/internal/windowscallback"
