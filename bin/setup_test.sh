@@ -756,10 +756,15 @@ trap() {
             os.close(slave)
             data = bytearray(); deadline = time.monotonic() + 8; sent_cancel = False
             def read_progress():
-                if select.select([master], [], [], 0.02)[0]:
-                    try: data.extend(os.read(master, 65536))
-                    except OSError as exc:
-                        if exc.errno != errno.EIO: raise
+                if not select.select([master], [], [], 0.02)[0]:
+                    return True
+                try:
+                    chunk = os.read(master, 65536)
+                except OSError as exc:
+                    if exc.errno != errno.EIO: raise
+                    return False
+                data.extend(chunk)
+                return bool(chunk)
             while proc.poll() is None:
                 read_progress()
                 if (cancelled and not sent_cancel and b'Downloading pinned bootstrap' in data
@@ -768,7 +773,11 @@ trap() {
                 assert time.monotonic() < deadline, (name, 'loader or renderer failed to stop', data)
                 time.sleep(0.01)
             output = proc.communicate(timeout=1)[0]
-            read_progress(); os.close(master)
+            # A terminated child can leave multiple unread PTY chunks. Drain
+            # to EOF (or Linux EIO), within the original lifecycle deadline.
+            while read_progress():
+                assert time.monotonic() < deadline, (name, 'stderr PTY failed to close', data)
+            os.close(master)
             assert b'\x1b' not in output, (name, 'loader animation leaked to stdout', output)
             assert b'\x1b[2K' in data, (name, 'loader had no live activity', data)
             assert not list((case/'tmp space').iterdir()), (name, 'loader leaked staged data')
