@@ -51,7 +51,7 @@ func TestCursorRecordedQualificationMatches(t *testing.T) {
 		recorded, current string
 		want              bool
 	}{
-		{cursorAzure1020Candidate, cursorAzure1020Qualification, true},
+		{"cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1020-azure-ext4:qualification-candidate", cursorAzure1020Qualification, true},
 		{cursorAzure1020Qualification, cursorAzure1020Qualification, true},
 		{other, other, true},
 		{cursorAzure1020Candidate, other, false},
