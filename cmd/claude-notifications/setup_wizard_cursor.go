@@ -345,6 +345,17 @@ func sameWizardBootstrapScope(actual, expected setupwizard.Request) bool {
 const cursorP1Qualification = "uap406:run37381034498:job112002773007:public098:commit0983418ab0c2724b5cf648512e0a26baafaad546:sha256:7d305d6cabe775e12083c5c4f49fe9246eb1cb8244d596d03c50aa1e7de670b5"
 const selectedCursorVersion = "2026.09.28-64d2043"
 
+const cursorAzure1020Qualification = "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1020-azure-ext4:source-ci-azure-20261203"
+const cursorAzure1020Candidate = "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1020-azure-ext4:qualification-candidate"
+
+// Keep the original recorded identity for proof comparison. The only alias is
+// the earlier candidate for the same now-qualified host tuple; no other kernel
+// or unknown/empty host identity is admitted.
+func cursorRecordedQualificationMatches(recorded, current string) bool {
+	return current != "" && (recorded == current ||
+		current == cursorAzure1020Qualification && recorded == cursorAzure1020Candidate)
+}
+
 // Each exact source kernel has its own evidence identity. Unknown kernels must
 // not inherit the historical Azure receipt, even before namespace admission.
 func cursorLinuxSourceQualification(kernel string) string {
@@ -360,7 +371,7 @@ func cursorLinuxSourceQualification(kernel string) string {
 		// 144040515526), the same evidence class as the AWS kernel above. It
 		// supplies no installed native E and no consent. The identity is
 		// persisted in user state, so it must never be renamed.
-		return "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1020-azure-ext4:source-ci-azure-20261203"
+		return cursorAzure1020Qualification
 	default:
 		return ""
 	}
@@ -725,7 +736,7 @@ func reserveCursorCaller(ctx context.Context, req setupwizard.Request, snapshot 
 		} else {
 			fixed, e = cursorPendingHandoff(binding, snapshot, cfg, installed, client, pendingIntent)
 		}
-		if e != nil || (req.Action != setupwizard.ActionUninstall && fixed.QualificationID != cursorHostQualification()) {
+		if e != nil || (req.Action != setupwizard.ActionUninstall && !cursorRecordedQualificationMatches(fixed.QualificationID, cursorHostQualification())) {
 			return deny(portable.ErrInvalid)
 		}
 		req.CursorAuthority = &fixed
