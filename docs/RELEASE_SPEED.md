@@ -17,6 +17,8 @@ Run the cheap candidate/promotion preflight before long CI. Once C is frozen,
 start its CI and signing in parallel. Prepare P and start its current-head CI as
 soon as its metadata is final; do not wait for draft downloads or local E2E.
 Keep P unmerged and channels inactive until assets are publicly verified.
+Once they are, merge P without waiting for its PR CI (see
+[RELEASE.md](RELEASE.md#merging-version-bump-and-promotion-prs)); its local preflights replace that wait.
 Changes to C invalidate affected source/artifact evidence. Changes to P require
 P's current-head CI, but do not rebuild unchanged C artifacts.
 
@@ -56,7 +58,7 @@ risk: unknown/runtime/installer/build/hook/native/harness paths require the gate
 Its documentation-only exemption does not itself prove artifact identity.
 
 A documentation-only P with unchanged C/assets can use the same artifact proofs;
-P still needs its own loader/parser/docs CI. A new C, including a version-only
+P is merged without waiting for its PR CI; it needs only the local preflights. A new C, including a version-only
 change, needs new bytes and baseline artifact checks. Never copy old success into
 a new source report. Preserve real Rosetta/GUI failures and actual closure.
 
@@ -104,7 +106,7 @@ existing remote names, sizes, hashes and upload states. Unexpected or mismatched
 assets require investigation, never `--clobber`. An uncertain upload is followed
 by a remote read before a bounded retry. Never retry an uncertain agent turn.
 
-Publish only after the complete fan-in of C/P CI, independent review, signing,
+Publish only after the complete fan-in of C CI, independent review, signing,
 verified draft assets, canaries and scoped local E2E. Public assets come first,
 source branches before channel activation, main promotion after qualification.
 Pages deploys from the allowed main context; do not weaken environment policy
