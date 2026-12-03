@@ -10,7 +10,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/777genius/agent-notifications/install/uapinstaller"
 	"github.com/777genius/agent-notifications/internal/agentnotify/portable"
 	"github.com/777genius/plugin-kit-ai/install/integrationctl/ports"
 )
@@ -23,8 +22,9 @@ type groupRemovalRunner struct {
 func (r *groupRemovalRunner) Run(ctx context.Context, command ports.Command) (ports.CommandResult, error) {
 	if slices.Contains(command.Argv, "remove") {
 		r.codexRemoves++
-		return ports.CommandResult{}, nil
 	}
+	// Keep the exact Codex registry state aligned with the native remove:
+	// a successful no-op response alone does not prove plugin absence.
 	return r.listingRunner.Run(ctx, command)
 }
 
@@ -44,7 +44,8 @@ func TestMaterializerRemoveGroupKeepsCodexAttestationPerTarget(t *testing.T) {
 			if err := os.Mkdir(codex.ClientConfigRoot, 0700); err != nil {
 				t.Fatal(err)
 			}
-			if installed, err := mat.ApplyGroup(testCtx(t), []MaterializeRequest{claude, codex}); err != nil || len(installed) != 2 {
+			installed, err := mat.ApplyGroup(testCtx(t), []MaterializeRequest{claude, codex})
+			if err != nil || len(installed) != 2 {
 				t.Fatalf("materialize group: %+v %v", installed, err)
 			}
 			// Observe the actual SDK native dispatch boundary with the existing
@@ -55,10 +56,9 @@ func TestMaterializerRemoveGroupKeepsCodexAttestationPerTarget(t *testing.T) {
 			claude.OperationID, codex.OperationID = "TEST-group-attestation-remove", "TEST-group-attestation-remove"
 			removed, err := mat.RemoveGroup(testCtx(t), []MaterializeRequest{codex, claude})
 			if !codexAttested {
-				// Host intent/revocation precedes SDK Apply. This refusal prevents
-				// native dispatch and UAP removal; it does not promise no host effects.
-				var refused ResultError
-				if !errors.As(err, &refused) || refused.Result.Outcome != uapinstaller.OutcomeIncomplete || runner.codexRemoves != 0 {
+				// Refuse at the host boundary, before native dispatch or either
+				// locator revoke. Claude consent is not Codex attestation.
+				if !errors.Is(err, ErrExternalUninstall) || runner.codexRemoves != 0 {
 					t.Fatalf("Claude attestation authorized Codex removal: result=%+v calls=%d err=%v", removed, runner.codexRemoves, err)
 				}
 				state, err := mat.Store.Load()
@@ -68,6 +68,17 @@ func TestMaterializerRemoveGroupKeepsCodexAttestationPerTarget(t *testing.T) {
 				installation, ok := findInstallation(state, codex.Identity.InstallationID)
 				if !ok || len(installation.Clients) != 2 {
 					t.Fatalf("unattested group removed a client binding: %+v", installation)
+				}
+				for _, binding := range installed {
+					locator, err := binding.Filename()
+					if err != nil {
+						t.Fatal(err)
+					}
+					lease, err := portable.Acquire(testCtx(t), binding.DataRoot, locator)
+					if err != nil {
+						t.Fatalf("unattested group revoked %s: %v", binding.Integration, err)
+					}
+					lease.Release()
 				}
 			} else if err != nil || len(removed) != 2 || runner.codexRemoves == 0 {
 				t.Fatalf("Codex's own attestation was lost: result=%+v calls=%d err=%v", removed, runner.codexRemoves, err)

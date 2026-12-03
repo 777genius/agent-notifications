@@ -113,6 +113,93 @@ def provider_config(generation, port):
         'permission': {'bash': 'ask'}}
 
 
+def startup_error_code(error):
+    if isinstance(error, urllib.error.HTTPError):
+        return f'http_{error.code}' if isinstance(error.code, int) and 100 <= error.code <= 599 else 'http_error'
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, TimeoutError):
+        return 'timeout'
+    if isinstance(reason, ConnectionRefusedError):
+        return 'connection_refused'
+    if isinstance(reason, ConnectionResetError):
+        return 'connection_reset'
+    return 'transport_error'
+
+
+def startup_log_evidence(path):
+    # Native logs can contain credentials or paths. Emit only closed observations.
+    try:
+        with path.open('rb') as log:
+            log.seek(0, os.SEEK_END)
+            log.seek(max(0, log.tell() - 256 * 1024))
+            tail = log.read(256 * 1024)
+    except OSError:
+        return {'log_readable': False}
+    return {'log_readable': True,
+            'dependency_install_failed': b'background dependency install failed' in tail,
+            'plugin_load_failed': b'failed to load plugin' in tail,
+            'agent_notifications_diagnostic': b'Agent Notifications' in tail}
+
+
+
+def v1_sdk_npm_command(env):
+    if sys.platform == 'win32':
+        # Invoke the npm CLI bundled with the selected Node installation directly.
+        # npm.cmd needs a command shell; fixture paths must stay literal argv.
+        node = shutil.which('node.exe', path=env['PATH'])
+        if not node:
+            raise RuntimeError('v1_sdk_npm_unavailable')
+        cli = Path(node).parent / 'node_modules' / 'npm' / 'bin' / 'npm-cli.js'
+        if not cli.is_file():
+            raise RuntimeError('v1_sdk_npm_unavailable')
+        return [node, str(cli)]
+    npm = shutil.which('npm', path=env['PATH'])
+    if not npm:
+        raise RuntimeError('v1_sdk_npm_unavailable')
+    return [npm]
+
+
+def seed_v1_sdk(root, paths, env, version):
+    # V1 awaits Npm.install for both Global.Path.config and OPENCODE_CONFIG_DIR.
+    # Its Arborist implementation skips reification when the declared dependency
+    # is already locked and node_modules exists. Prepare the exact released SDK
+    # using npm, not a stub, in the owned fixture only. This isolates the installed
+    # delivery check from native background package installation.
+    if not re.fullmatch(r'1\.[0-9]+\.[0-9]+', version):
+        raise RuntimeError('v1_sdk_version_invalid')
+    npm = v1_sdk_npm_command(env)
+    user_config, global_config = root / 'user.npmrc', root / 'global.npmrc'
+    for config in (user_config, global_config):
+        config.write_text('', encoding='utf-8')
+    package = '@opencode-ai/plugin'
+    for directory in (paths['config'] / 'opencode', paths['config']):
+        directory.mkdir(mode=0o700, exist_ok=True)
+        try:
+            result = subprocess.run(
+                [*npm, 'install', '--prefix', str(directory), '--save-exact',
+                 '--ignore-scripts', '--no-audit', '--no-fund',
+                 '--userconfig', str(user_config), '--globalconfig', str(global_config),
+                 '--registry', 'https://registry.npmjs.org',
+                 '--cache', str(root / 'npm-cache'), f'{package}@{version}'],
+                cwd=directory, env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError('v1_sdk_install_timeout') from None
+        if result.returncode:
+            raise RuntimeError('v1_sdk_install_failed')
+        try:
+            manifest = json.loads((directory / 'node_modules' / package / 'package.json').read_text(encoding='utf-8'))
+            lock = json.loads((directory / 'package-lock.json').read_text(encoding='utf-8'))
+            locked = lock['packages']['node_modules/' + package]
+            declared = lock['packages']['']['dependencies'][package]
+            if (manifest['name'] != package or manifest['version'] != version or
+                    locked['version'] != version or declared != version or not locked.get('integrity')):
+                raise ValueError('unexpected SDK lock')
+        except (OSError, ValueError, KeyError, TypeError):
+            raise RuntimeError('v1_sdk_identity_unverified') from None
+    print('range-stage: exact-v1-sdk-prepared', flush=True)
+
+
 def run(args, root, tag):
     version = tag[1:]
     generation = 'v1' if version.startswith('1.') else 'v2'
@@ -146,6 +233,8 @@ def run(args, root, tag):
                              capture_output=True, timeout=30)
     if probe.returncode or not re.search(r'(?<![0-9])' + re.escape(version) + r'(?![0-9])', probe.stdout):
         raise RuntimeError('official_version_unexpected')
+    if generation == 'v1':
+        seed_v1_sdk(root, paths, env, version)
     provider = native.Endpoint()
     provider.version = version
     threading.Thread(target=provider.serve_forever, daemon=True).start()
@@ -159,13 +248,13 @@ def run(args, root, tag):
         port = listener.getsockname()[1]
     auth = 'Basic ' + base64.b64encode(b'opencode:test-only').decode()
 
-    def request(endpoint, body=None, method=None):
+    def request(endpoint, body=None, method=None, timeout=35):
         req = urllib.request.Request(
             f'http://127.0.0.1:{port}' + endpoint, method=method,
             data=None if body is None else json.dumps(body).encode(),
             headers={'Content-Type': 'application/json', 'Authorization': auth,
                      'x-opencode-directory': str(paths['project'])})
-        with urllib.request.urlopen(req, timeout=35) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read()
             return json.loads(raw) if raw else None
 
@@ -181,12 +270,19 @@ def run(args, root, tag):
             request('/session/' + sid + '/prompt_async', {'model': {'providerID': 'test', 'modelID': 'test'},
                                                          'parts': [{'type': 'text', 'text': 'TEST-range-turn'}]})
 
-    def ready():
+    startup_observations = {}
+
+    def ready(tcp_only=False, timeout=35):
         if host.poll() is not None:
             raise RuntimeError('official_host_exited')
         try:
-            return request('/api/location' if generation == 'v2' else '/session') is not None
-        except (OSError, urllib.error.URLError):
+            if tcp_only:
+                with socket.create_connection(('127.0.0.1', port), timeout=min(.3, timeout)):
+                    return True
+            return request('/api/location' if generation == 'v2' else '/session', timeout=timeout) is not None
+        except (OSError, urllib.error.URLError) as error:
+            code = startup_error_code(error)
+            startup_observations[code] = startup_observations.get(code, 0) + 1
             return None
 
     delivered = []
@@ -196,7 +292,42 @@ def run(args, root, tag):
                                 start_new_session=(sys.platform != 'win32'),
                                 creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == 'win32' else 0))
         try:
-            h.wait(ready, 70, 'native_startup_timeout')
+            if generation == 'v1':
+                # Match the native V1 client's initialization sequence before direct
+                # REST controls (see opencode-semantic-e2e.py). Keep the same startup
+                # budget, HTTP authentication, cold profile and all delivery checks.
+                deadline = time.monotonic() + 70
+
+                def remaining():
+                    seconds = deadline - time.monotonic()
+                    if seconds <= 0:
+                        raise RuntimeError('native_startup_timeout')
+                    return seconds
+
+                h.wait(lambda: ready(tcp_only=True, timeout=remaining()),
+                       remaining(), 'native_startup_timeout')
+                with webhook.lock:
+                    cursor = len(webhook.bodies)
+                print('range-stage: native-cli-startup', flush=True)
+                try:
+                    startup = subprocess.run(
+                        [str(binary), 'run', '--attach', f'http://127.0.0.1:{port}',
+                         '--dir', str(paths['project']), '--model', 'test/test',
+                         '--format', 'json', 'TEST-native-startup'],
+                        cwd=paths['project'], env=env, stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        timeout=remaining())
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError('native_startup_timeout') from None
+                if startup.returncode:
+                    raise RuntimeError('native_cli_startup_failed')
+                h.wait_for_delivery(webhook, 'task_complete', 'Task completed',
+                                    after=cursor, timeout=remaining())
+                print('range-stage: native-cli-startup-delivered', flush=True)
+                h.wait(lambda: ready(timeout=min(35, remaining())),
+                       remaining(), 'native_startup_timeout')
+            else:
+                h.wait(ready, 70, 'native_startup_timeout')
             # The plugin activates (runtime profile probe, clock calibration) after the host
             # answers; a loopback model reply is instant, so give activation time to finish.
             time.sleep(args.settle)
@@ -211,12 +342,18 @@ def run(args, root, tag):
                 delivered.append(name)
                 print('range-stage: ' + name + '-delivered', flush=True)
                 provider.mode = 'success'
-        except Exception:
-            # The plugin's own startup diagnostic is a fixed, content-free line; show only it.
+        except Exception as error:
             log.flush()
-            for line in (root / 'host.private.log').read_text(errors='replace').splitlines():
-                if 'Agent Notifications' in line:
-                    print('host-diagnostic: ' + line[:300], flush=True)
+            if isinstance(error, RuntimeError) and str(error) == 'native_startup_timeout':
+                print('range-startup-diagnostic: ' + json.dumps({
+                    'version': version, 'generation': generation,
+                    'observations': startup_observations,
+                    **startup_log_evidence(root / 'host.private.log'),
+                }, sort_keys=True), flush=True)
+            else:
+                # A matching substring does not prove that a native log line is safe.
+                print('range-host-diagnostic: ' + json.dumps(
+                    startup_log_evidence(root / 'host.private.log'), sort_keys=True), flush=True)
             raise
         finally:
             h.stop_official_host_tree(host)

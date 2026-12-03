@@ -56,10 +56,7 @@ func testCtx(t *testing.T) context.Context {
 
 func buildProbe(t *testing.T) string {
 	t.Helper()
-	return testenv.GoFixture(t, `package main
-import ("encoding/json"; "os")
-func main() { json.NewEncoder(os.Stdout).Encode(map[string]any{"ok": true}) }
-`)
+	return testenv.GoFixture(t, testenv.CodexNativeCLIProbeSource)
 }
 
 func writePackage(t *testing.T, root, probe string) {
@@ -718,7 +715,7 @@ func TestWizardMigrationOfOneClientLeavesSiblingPlannable(t *testing.T) {
 		ControlRoot: control, RuntimeRoot: runtimeRoot, GlobalConfig: legacy,
 		ClaudeConfig: claudeProfile, CodexHome: codexProfile,
 		ClientExecutable: probe, Helper: probe, ScopeRoot: scope,
-		ClaudeRunner: listingRunner{configRoot: claudeProfile}}
+		ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeProfile}}}
 	installed, err := Run(ctx, req)
 	if err != nil || installed.Outcome != "completed" {
 		t.Fatalf("legacy install both: %+v %v", installed, err)
@@ -2237,8 +2234,8 @@ func TestWizardInstallInspectUninstall(t *testing.T) {
 				t.Fatalf("inspect omitted tree digest: %+v", target)
 			}
 			if target.Materialization != string(domain.MaterializationMaterialized) ||
-				target.Activation != "manual_activation_required" ||
-				target.Verification != "package_validated" {
+				target.Activation != "active" ||
+				target.Verification != "installation_verified" {
 				t.Fatalf("inspect misreported durable UAP lifecycle facts: %+v", target)
 			}
 		}
@@ -3726,7 +3723,7 @@ func TestWizardUpdateBothLiveClients(t *testing.T) {
 		PackageRoot: pkg, ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 		CodexHome: codexConfig, ClaudeConfig: claudeConfig, ClientExecutable: probe, Helper: probe,
 		ScopeRoot:    filepath.Join(filepath.Dir(control), "scope"),
-		ClaudeRunner: listingRunner{configRoot: claudeConfig},
+		ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 	}
 	if err := os.MkdirAll(req.ScopeRoot, 0700); err != nil {
 		t.Fatal(err)
@@ -3807,7 +3804,7 @@ func TestWizardUpdateBothLiveClientsPreservesIndependentScopes(t *testing.T) {
 		Action: ActionInstall, Agents: []string{"claude", "codex"}, Yes: true, Hooks: &off,
 		PackageRoot: pkg, ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 		CodexHome: codexConfig, ClaudeConfig: claudeConfig, ClientExecutable: probe, Helper: probe,
-		ClaudeRunner: listingRunner{configRoot: claudeConfig},
+		ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 	}
 	installed, err := Run(ctx, req)
 	if err != nil || installed.Outcome != "completed" {
@@ -4271,7 +4268,13 @@ type listingRunner struct {
 	configRoot string
 }
 
-func (r listingRunner) Run(_ context.Context, _ ports.Command) (ports.CommandResult, error) {
+func (r listingRunner) Run(_ context.Context, command ports.Command) (ports.CommandResult, error) {
+	if body, handled, err := testenv.CodexPluginCLI(command.Env, command.Argv); handled {
+		return ports.CommandResult{Stdout: body}, err
+	}
+	if body, handled, err := testenv.ClaudeMCPHealth(r.configRoot, command.Argv); handled {
+		return ports.CommandResult{Stdout: body}, err
+	}
 	root := filepath.Join(r.configRoot, "skills")
 	entries, err := os.ReadDir(root)
 	if os.IsNotExist(err) {
@@ -5152,7 +5155,7 @@ func TestWizardInstallBothLiveBehindRequiresUpdateBoth(t *testing.T) {
 		PackageRoot: pkg, ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 		CodexHome: codexConfig, ClaudeConfig: claudeConfig, ClientExecutable: probe, Helper: probe,
 		ScopeRoot:    filepath.Join(filepath.Dir(control), "scope"),
-		ClaudeRunner: listingRunner{configRoot: claudeConfig},
+		ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 	}
 	if err := os.MkdirAll(req.ScopeRoot, 0700); err != nil {
 		t.Fatal(err)
@@ -5685,7 +5688,7 @@ func TestWizardMixedUninstallHoldsClaudeUntilCodexAttested(t *testing.T) {
 				PackageRoot: pkg, ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 				CodexHome: codexConfig, ClaudeConfig: claudeConfig, ClientExecutable: probe, Helper: probe,
 				ScopeRoot:    filepath.Join(filepath.Dir(control), "scope"),
-				ClaudeRunner: listingRunner{configRoot: claudeConfig},
+				ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 			}
 			if err := os.MkdirAll(req.ScopeRoot, 0700); err != nil {
 				t.Fatal(err)
@@ -5711,6 +5714,7 @@ func TestWizardMixedUninstallHoldsClaudeUntilCodexAttested(t *testing.T) {
 			if err != nil || afterPlan.Ledger.Generation != before.Ledger.Generation || afterPlan.Ledger.PendingMutation != nil {
 				t.Fatalf("mixed uninstall plan mutated ledger: %+v %v", afterPlan.Ledger, err)
 			}
+			externalRemove := testenv.BlockCodexFixtureRemoval(t, codexConfig)
 			req.Yes = true
 			held, err := Run(ctx, req)
 			if err == nil || held.Outcome != "incomplete" || held.Reason != "external_uninstall_required" {
@@ -5780,11 +5784,12 @@ func TestWizardMixedUninstallHoldsClaudeUntilCodexAttested(t *testing.T) {
 			if err != nil || afterInspect.Ledger.Generation != beforeInspect.Ledger.Generation || afterInspect.Ledger.PendingMutation == nil {
 				t.Fatalf("inspect mutated pending uninstall: %+v %v", afterInspect.Ledger, err)
 			}
+			externalRemove(ctx, probe)
 			removed, err := Run(ctx, Request{
 				Action: ActionUninstall, Yes: true, ExternalUninstalled: true,
 				ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 				ClientExecutable: probe, Helper: probe,
-				ClaudeRunner: listingRunner{configRoot: claudeConfig},
+				ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 			})
 			if err != nil || removed.Outcome != "completed" {
 				t.Fatalf("omitted resume attested uninstall: %+v %v", removed, err)
@@ -5822,7 +5827,7 @@ func TestWizardMixedUninstallHoldsCodexHooksUntilAttested(t *testing.T) {
 		PackageRoot: pkg, PluginRoot: bundle, ControlRoot: control, RuntimeRoot: runtime, GlobalConfig: global,
 		CodexHome: codexConfig, ClaudeConfig: claudeConfig, ClientExecutable: probe, Helper: probe,
 		ScopeRoot:    filepath.Join(filepath.Dir(control), "scope"),
-		ClaudeRunner: listingRunner{configRoot: claudeConfig},
+		ClaudeRunner: testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claudeConfig}},
 	}
 	if err := os.MkdirAll(req.ScopeRoot, 0700); err != nil {
 		t.Fatal(err)
@@ -5836,6 +5841,7 @@ func TestWizardMixedUninstallHoldsCodexHooksUntilAttested(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "codex-hook-wrapper") {
 		t.Fatalf("hooks.json after install: %s %v", data, err)
 	}
+	externalRemove := testenv.BlockCodexFixtureRemoval(t, codexConfig)
 	req.Action = ActionUninstall
 	held, err := Run(ctx, req)
 	if err == nil || held.Outcome != "incomplete" || held.Reason != "external_uninstall_required" {
@@ -5848,6 +5854,7 @@ func TestWizardMixedUninstallHoldsCodexHooksUntilAttested(t *testing.T) {
 	if live := LiveNotifyClients(control, []string{"claude", "codex"}); len(live) != 2 {
 		t.Fatalf("notify revoked with hooks still pending Codex: %v", live)
 	}
+	externalRemove(ctx, probe)
 	req.ExternalUninstalled = true
 	removed, err := Run(ctx, req)
 	if err != nil || removed.Outcome != "completed" {
@@ -7188,6 +7195,7 @@ func TestWizardCodexUninstallDoesNotInventExternalAttestation(t *testing.T) {
 	if err != nil || installed.Outcome != "completed" {
 		t.Fatalf("install: %+v %v", installed, err)
 	}
+	externalRemove := testenv.BlockCodexFixtureRemoval(t, codexConfig)
 	req.Action = ActionUninstall
 	got, err := Run(ctx, req)
 	if err == nil || got.Outcome != "incomplete" || got.Reason != "external_uninstall_required" {
@@ -7221,6 +7229,7 @@ func TestWizardCodexUninstallDoesNotInventExternalAttestation(t *testing.T) {
 	}
 	req.Action = ActionUninstall
 	req.Yes = true
+	externalRemove(ctx, probe)
 	req.ExternalUninstalled = true
 	removed, err := Run(ctx, req)
 	if err != nil || removed.Outcome != "completed" {
@@ -7252,11 +7261,13 @@ func TestWizardResumeRestoresExternalUninstalledFromIntent(t *testing.T) {
 	if err != nil || installed.Outcome != "completed" {
 		t.Fatalf("install: %+v %v", installed, err)
 	}
+	externalRemove := testenv.BlockCodexFixtureRemoval(t, codexConfig)
 	req.Action = ActionUninstall
 	held, err := Run(ctx, req)
 	if err == nil || held.Outcome != "incomplete" || held.Reason != "external_uninstall_required" {
 		t.Fatalf("hold: %+v %v", held, err)
 	}
+	externalRemove(ctx, probe)
 	if err := (portablesetup.Service{}).PatchIntentExternalUninstalled(ctx, control, runtime, "", held.reservation); err != nil {
 		t.Fatal(err)
 	}

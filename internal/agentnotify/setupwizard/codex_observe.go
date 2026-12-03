@@ -140,7 +140,7 @@ func parseCodexPluginList(body []byte, expectedSpec string) (codexListStatus, []
 		name, nameOK := entry["name"].(string)
 		marketplace, marketplaceOK := entry["marketplaceName"].(string)
 		installed, installedOK := entry["installed"].(bool)
-		enabled, enabledOK := entry["enabled"].(bool)
+		_, enabledOK := entry["enabled"].(bool)
 		if !pluginIDOK || !nameOK || !marketplaceOK || !installedOK || !enabledOK ||
 			pluginID == "" || name == "" || marketplace == "" ||
 			pluginID != name+"@"+marketplace {
@@ -150,7 +150,8 @@ func parseCodexPluginList(body []byte, expectedSpec string) (codexListStatus, []
 			return codexListUnknown, nil
 		}
 		identities[pluginID] = struct{}{}
-		if pluginID == expectedSpec && name == wizardPluginName && installed && enabled {
+		// A disabled but installed plugin is not proof of removal.
+		if pluginID == expectedSpec && name == wizardPluginName && installed {
 			specs = append(specs, pluginID)
 		}
 	}

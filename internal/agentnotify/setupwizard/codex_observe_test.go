@@ -25,6 +25,11 @@ func TestParseCodexPluginListContract(t *testing.T) {
 	if status != codexListPresent || len(specs) != 1 || specs[0] != "agent-notify@managed" {
 		t.Fatalf("present: %v %v", status, specs)
 	}
+	disabled := strings.Replace(present, `"enabled":true`, `"enabled":false`, 1)
+	status, specs = parseCodexPluginList([]byte(disabled), expected)
+	if status != codexListPresent || len(specs) != 1 || specs[0] != expected {
+		t.Fatalf("disabled installed plugin treated as absent: %v %v", status, specs)
+	}
 	foreign := `{"installed":[{"pluginId":"other@managed","name":"other","marketplaceName":"managed","installed":true,"enabled":true}]}`
 	status, specs = parseCodexPluginList([]byte(foreign), expected)
 	if status != codexListAbsent || len(specs) != 0 {
