@@ -260,3 +260,78 @@ func TestSetupWizardPortableFailureDescriptions(t *testing.T) {
 		})
 	}
 }
+
+func TestSetupWizardActionableFailureDescriptions(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason, want, forbid string
+	}{
+		{
+			name:   "symlink_target_root",
+			reason: `unsafe client target root: managed path "/Users/alice/.claude-work/skills" contains a symlink component`,
+			want:   "managed target path contains a symlink component",
+			forbid: "/Users/alice/.claude-work/skills",
+		},
+		{
+			name:   "client_executable_required",
+			reason: "client_executable_required",
+			want:   "client executable path is required",
+		},
+		{
+			name:   "client_config_required",
+			reason: "client_config_required",
+			want:   "client configuration directory is required",
+		},
+		{
+			name:   "direct_mcp_failed",
+			reason: "direct_mcp_failed",
+			want:   "direct MCP registration failed",
+		},
+		{
+			name:   "portable_preflight_failed",
+			reason: "portable_preflight_failed",
+			want:   "preflight checks for the notification tool failed",
+		},
+		{
+			name:   "recovery_required",
+			reason: "recovery_required",
+			want:   "pending installer recovery",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			code := writeSetupWizardResult(&buf, false, setupwizard.Result{
+				Action: "install", Outcome: "incomplete", Reason: tc.reason,
+			}, nil)
+			if code == 0 {
+				t.Fatalf("incomplete result returned exit 0: %s", buf.String())
+			}
+			if !strings.Contains(buf.String(), tc.want) {
+				t.Fatalf("reason=%q output=%q want substring %q", tc.reason, buf.String(), tc.want)
+			}
+			if tc.forbid != "" && strings.Contains(buf.String(), tc.forbid) {
+				t.Fatalf("human output leaked raw path %q: %s", tc.forbid, buf.String())
+			}
+		})
+	}
+}
+
+func TestSetupWizardHumanIncompleteReportsDirectMCPRegistration(t *testing.T) {
+	for _, outcome := range []string{"completed", "installed"} {
+		t.Run(outcome, func(t *testing.T) {
+			var out bytes.Buffer
+			result := setupwizard.Result{Action: "install", Outcome: "incomplete", Targets: []setupwizard.TargetResult{
+				{Client: "claude", Unit: "direct-mcp", Outcome: outcome},
+				{Client: "codex", Unit: "agent-notify", Outcome: "completed", Materialization: "materialized", Activation: "verified"},
+			}}
+			writeSetupWizardResult(&out, false, result, nil)
+			for _, want := range []string{"Claude  MCP registration saved", "Codex  registration saved; activation verified"} {
+				if !strings.Contains(out.String(), want) {
+					t.Fatalf("missing %q in %s", want, out.String())
+				}
+			}
+			if strings.Contains(out.String(), "Claude  activation verified") {
+				t.Fatal(out.String())
+			}
+		})
+	}
+}

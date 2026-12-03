@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import tarfile
 import tempfile
@@ -62,6 +63,71 @@ class LinuxArchiveTest(unittest.TestCase):
                                 source.extract_official_binary(root / 'release.tar.gz', target)
                             packed.extractfile.assert_not_called()
                             self.assertFalse(target.exists())
+
+
+class V1SdkFixtureTest(unittest.TestCase):
+    def test_windows_npm_uses_literal_node_argv_and_requires_bundled_cli(self):
+        spec = importlib.util.spec_from_file_location(
+            'range_e2e', Path(__file__).with_name('opencode-range-e2e.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            node = Path(directory) / 'Node with spaces & symbols' / 'node.exe'
+            cli = node.parent / 'node_modules' / 'npm' / 'bin' / 'npm-cli.js'
+            env = {'PATH': str(node.parent)}
+            with patch.object(module.sys, 'platform', 'win32'), \
+                 patch.object(module.shutil, 'which', return_value=str(node)) as lookup:
+                with self.assertRaisesRegex(RuntimeError, 'v1_sdk_npm_unavailable'):
+                    module.v1_sdk_npm_command(env)
+                cli.parent.mkdir(parents=True)
+                cli.write_text('// fixture', encoding='utf-8')
+                self.assertEqual(module.v1_sdk_npm_command(env), [str(node), str(cli)])
+                lookup.assert_called_with('node.exe', path=env['PATH'])
+                lookup.return_value = None
+                with self.assertRaisesRegex(RuntimeError, 'v1_sdk_npm_unavailable'):
+                    module.v1_sdk_npm_command(env)
+
+    def test_exact_sdk_and_lock_required_in_both_config_roots(self):
+        spec = importlib.util.spec_from_file_location(
+            'range_e2e', Path(__file__).with_name('opencode-range-e2e.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        package, version = '@opencode-ai/plugin', '1.19.5'
+        for bad_lock in (False, True):
+            with self.subTest(bad_lock=bad_lock), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config = root / 'config'
+                config.mkdir()
+                env = {'PATH': '/fixture/bin'}
+
+                def install(command, **kwargs):
+                    target = Path(command[command.index('--prefix') + 1])
+                    self.assertEqual(command[-1], package + '@' + version)
+                    self.assertIn('--ignore-scripts', command)
+                    self.assertIn('--save-exact', command)
+                    self.assertNotEqual(command[command.index('--userconfig') + 1],
+                                        command[command.index('--globalconfig') + 1])
+                    self.assertEqual(kwargs['env'], env)
+                    manifest = target / 'node_modules' / package / 'package.json'
+                    manifest.parent.mkdir(parents=True)
+                    manifest.write_text(json.dumps({'name': package, 'version': version}), encoding='utf-8')
+                    (target / 'package-lock.json').write_text(json.dumps({'packages': {
+                        '': {'dependencies': {package: version}},
+                        'node_modules/' + package: {
+                            'version': '1.19.4' if bad_lock else version, 'integrity': 'sha512-TEST'}
+                    }}), encoding='utf-8')
+                    return MagicMock(returncode=0)
+
+                with patch.object(module.shutil, 'which', return_value='/fixture/bin/npm'), \
+                     patch.object(module.subprocess, 'run', side_effect=install) as execute:
+                    if bad_lock:
+                        with self.assertRaisesRegex(RuntimeError, 'v1_sdk_identity_unverified'):
+                            module.seed_v1_sdk(root, {'config': config}, env, version)
+                        self.assertEqual(execute.call_count, 1)
+                    else:
+                        module.seed_v1_sdk(root, {'config': config}, env, version)
+                        self.assertEqual([call.kwargs['cwd'] for call in execute.call_args_list],
+                                         [config / 'opencode', config])
 
 
 if __name__ == '__main__':

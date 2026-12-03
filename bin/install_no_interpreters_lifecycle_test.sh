@@ -77,24 +77,12 @@ chmod 700 "$box/stage/$entry"
 printf '%s\n' 'foreign-codex-entry' > "$box/codex/foreign-plugin/sentinel"
 printf '%s\n' 'foreign-claude-entry' > "$box/claude/skills/foreign-plugin/sentinel"
 
-# Claude's native verifier asks the selected executable for the user plugin
-# inventory. This fixture reports only the real managed path materialized by
-# the installer; it does not perform registration or lifecycle mutations.
-# shellcheck disable=SC2016 # the generated probe expands these variables later
-printf '%s\n' \
-    '#!/bin/sh' \
-    'case "$*" in' \
-    '  "plugin list --json")' \
-    '    for p in "$CLAUDE_CONFIG_DIR"/skills/agent-notify-*; do' \
-    '      if [ -d "$p" ]; then' \
-    '        version=$(sed -n '\''s/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'\'' "$p/.claude-plugin/plugin.json")' \
-    '        printf "[{\"id\":\"agent-notify@skills-dir\",\"version\":\"%s\",\"scope\":\"user\",\"enabled\":true,\"installPath\":\"%s\"}]\n" "$version" "$p"' \
-    '        exit 0' \
-    '      fi' \
-    '    done' \
-    '    printf "[]\n";;' \
-    '  *) printf "{\"ok\":true}\n";;' \
-    'esac' > "$box/client-probe"
+# Compile the same inert registry/discovery TEST probe used by the wizard CLI
+# tests on the controller, before restricting the target PATH. The executable
+# models the selected fixture profile; this is not real client evidence.
+cp "$root/cmd/claude-notifications/testdata/wizard-probe.go.txt" "$box/client-probe.go"
+GO111MODULE=off GOTOOLCHAIN=local CGO_ENABLED=0 go build -p 2 -buildvcs=false \
+    -o "$box/client-probe" "$box/client-probe.go"
 chmod 700 "$box/client-probe"
 
 for tool in basename cat chmod cmp cp diff dirname find grep mkdir mktemp mv rm sed sha256sum shasum sort tr uname; do
@@ -128,9 +116,12 @@ done
     run_wizard() {
         local name=$1 action=$2 package=$3
         shift 3
-        "$native_helper" setup-notifications wizard \
+        if ! "$native_helper" setup-notifications wizard \
             --action "$action" --package "$package" --yes --json "$@" "${common[@]}" \
-            > "$box/$name.json"
+            > "$box/$name.json"; then
+            printf 'FAIL: interpreter-free lifecycle action %s\n' "$name" >&2
+            return 1
+        fi
         grep -Eq '"outcome":"(completed|unchanged)"' "$box/$name.json"
     }
     installation_id() {
@@ -171,6 +162,13 @@ done
     sed -n 's/.*"active_path": "\([^"]*\)".*/\1/p' \
         "$box/uap/state/state-v2.json" | sort -u > "$box/owned-projections.txt"
     [ -s "$box/owned-projections.txt" ]
+    # Attest the external action only after removing the selected registered
+    # Codex fixture plugin and verifying the inventory is empty.
+    codex_inventory=$("$box/client-probe" plugin list --json)
+    codex_plugin=$(printf '%s\n' "$codex_inventory" | sed -n 's/.*"pluginId":"\(agent-notify@[^"]*\)".*/\1/p')
+    [ -n "$codex_plugin" ]
+    "$box/client-probe" plugin remove "$codex_plugin" --json >/dev/null
+    [ "$("$box/client-probe" plugin list --json)" = '{"installed":[]}' ]
     run_wizard remove uninstall "$box/package-1.0.1.zip" --external-uninstalled
     grep -q '"outcome":"completed"' "$box/remove.json"
     grep -q '"clients": {}' "$box/uap/state/state-v2.json"

@@ -12,6 +12,7 @@ import (
 	"github.com/777genius/agent-notifications/install/uapinstaller"
 	"github.com/777genius/agent-notifications/internal/agentnotify/portable"
 	"github.com/777genius/agent-notifications/internal/installruntime"
+	"github.com/777genius/agent-notifications/internal/testenv"
 )
 
 func TestMaterializerGroupRejectsMixedOperationsBeforeMutation(t *testing.T) {
@@ -19,7 +20,8 @@ func TestMaterializerGroupRejectsMixedOperationsBeforeMutation(t *testing.T) {
 		t.Run(string(first), func(t *testing.T) {
 			mat, claude, root := registryMaterializerFixture(t)
 			claude.Integration = portable.Claude
-			mat.Roots.ClaudeRunner = listingRunner{configRoot: claude.ClientConfigRoot}
+			claude.ClientExecutable = buildProbe(t)
+			mat.Roots.ClaudeRunner = testenv.NativeCodexRunner{Fallback: listingRunner{configRoot: claude.ClientConfigRoot}}
 			codex := claude
 			codex.Integration = portable.Codex
 			codex.ClientConfigRoot = filepath.Join(root, "TEST-group-operation-codex")

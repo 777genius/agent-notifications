@@ -12,7 +12,7 @@ For a release that skips a platform, promote only its qualified
 rows and global Latest on the previously qualified version. Publish source
 branches before activating the immutable source SHAs in the channel index.
 
-The public all-platform channels and GitHub Latest select v1.51.4, the latest
+The public all-platform channels and GitHub Latest select v1.51.5, the latest
 published release. The owner-approved basic profile
 and separate macOS E2E do not establish eleven-cell OpenCode or full native
 qualification. Before
@@ -24,6 +24,25 @@ or ClaudeNotifier.app assets.
 The earlier v1.48.0 draft and tag are retained unpublished: a repeated Windows
 clock tick exposed a floating-point admission-budget bug. v1.48.1 fixes it
 without extending the four-second limit; qualification must use the new binary.
+
+### Merging version-bump and promotion PRs
+
+The PR that only bumps the version/changelog or promotes channels (P) is merged
+as soon as it is allowed to land. Do not wait for its own CI: it carries no new
+product bytes, and waiting only lengthens the release. Owner decision, 2026-12-03.
+
+- **When it may land.** Only after the assets of that version are public and
+  verified (see "Assets before promotion" below). Until then `main` must keep the
+  previous version, because the plugin and the public installer read their
+  version and channel index from `main`; a bump that lands before its assets
+  exist makes every update try to download a release that is not there.
+- **What replaces its CI.** Run the cheap local checks on the exact P head first:
+  `make release-tools-check` and
+  `make release-preflight RELEASE_PREFLIGHT_ARGS='--mode prepared-promotion --version X.Y.Z --source-sha C'`.
+  Fix forward on `main` if its post-merge CI finds a problem.
+- **What does not change.** The release candidate C is not a bump-only PR: its
+  source CI, review, signing and draft canaries still gate publication and are
+  never skipped. Only the CI wait of the bump/promotion PR itself is dropped.
 
 ### Owner-approved basic v1.48.5 release
 

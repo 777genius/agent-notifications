@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/777genius/agent-notifications/install/uapinstaller"
@@ -58,6 +59,19 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 			plan.annotations = append(plan.annotations, stateMigrationSummary(migration))
 		}
 	}
+	uapNotifyAgents, claudeDirect, splitErr := splitClaudeDirectMCP(ctx, req, ev.notifyAgents)
+	if splitErr != nil {
+		ev.out.Outcome, ev.out.Reason = "incomplete", splitErr.Error()
+		plan.Result = attachWizardCommand(req, ev.out)
+		return plan, splitErr
+	}
+	if slices.Contains(ev.notifyAgents, portable.Claude) {
+		req.claudeMCPRoute = claudeMCPRouteUAP
+		if claudeDirect {
+			req.claudeMCPRoute = claudeMCPRouteDirect
+		}
+		plan.Request = req
+	}
 	if req.Action == ActionInstall || req.Action == ActionUpdate || req.Action == ActionRepair {
 		var releasePackage func()
 		defer func() {
@@ -65,7 +79,7 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 				releasePackage()
 			}
 		}()
-		for _, agent := range ev.notifyAgents {
+		for _, agent := range uapNotifyAgents {
 			if !explicitAbs(clientConfig(req, agent)) {
 				ev.out.Outcome, ev.out.Reason = "incomplete", "client_config_required"
 				plan.Result = attachWizardCommand(req, ev.out)
@@ -84,8 +98,25 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 			plan.Text, plan.Result = text, attachWizardCommand(req, ev.out)
 			return plan, recoveryErr
 		}
-		if len(ev.notifyAgents) > 0 && !recoveryPending {
-			acquired, release, err := acquirePlanPackage(ctx, req, ev.notifyAgents)
+		if claudeDirect && !recoveryPending {
+			_, mcpPath, err := preflightClaudeDirectMCP(ctx, req, ev.snap, ev.runtimeRoot, false)
+			if err != nil {
+				ev.out.Targets = append(ev.out.Targets, TargetResult{
+					Client: string(portable.Claude), Unit: "direct-mcp", Outcome: "incomplete",
+					Reason: err.Error(), ConfigPath: mcpPath,
+				})
+				ev.out.Outcome, ev.out.Reason = "incomplete", claudeDirectMCPFailureReason(err)
+				plan.Result = attachWizardCommand(req, ev.out)
+				return plan, err
+			}
+			text += " claude-direct-mcp=" + mcpPath
+			if claudeSkillsDirIsSymlink(req.ClaudeConfig) {
+				text += " claude-skill=skipped-symlink"
+			}
+			plan.annotations = append(plan.annotations, "claude direct-mcp="+mcpPath)
+		}
+		if len(uapNotifyAgents) > 0 && !recoveryPending {
+			acquired, release, err := acquirePlanPackage(ctx, req, uapNotifyAgents)
 			if err != nil {
 				reason := "package_acquisition_failed"
 				if strings.Contains(err.Error(), "package_required") {
@@ -120,17 +151,17 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 			req.GlobalConfig = id.GlobalConfig
 			acquired.InstallationID = id.InstallationID
 			if req.Action == ActionUpdate || req.Action == ActionRepair {
-				if mapped, bindErr := requireLiveNotifyBindings(req, mat, id, ev.notifyAgents, ev.out); bindErr != nil {
+				if mapped, bindErr := requireLiveNotifyBindings(req, mat, id, uapNotifyAgents, ev.out); bindErr != nil {
 					plan.Result = attachWizardCommand(req, mapped)
 					return plan, bindErr
 				}
 			}
 			if req.Action == ActionRepair {
-				bindRepairPackages(ctx, &acquired, ev.snap, ev.runtimeRoot, ev.notifyAgents)
+				bindRepairPackages(ctx, &acquired, ev.snap, ev.runtimeRoot, uapNotifyAgents)
 				req.PackageRoots = copyPackageRoots(acquired.PackageRoots)
 			}
 			if !retainedMetadataUpdate(mat, id, req.Action) {
-				if err := reserveClientBindings(&req, mat, ev.notifyAgents); err != nil {
+				if err := reserveClientBindings(&req, mat, uapNotifyAgents); err != nil {
 					if mapped, handled := mapAmbiguous(err, ev.out); handled {
 						plan.Result = attachWizardCommand(req, mapped)
 						return plan, err
@@ -143,7 +174,7 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 			acquired.BindingIDs = copyBindingIDs(req.BindingIDs)
 			plan.Request = req
 			text += " installation-id=" + id.InstallationID
-			for _, agent := range ev.notifyAgents {
+			for _, agent := range uapNotifyAgents {
 				if bid := req.BindingIDs[string(agent)]; bid != "" {
 					text += " " + string(agent) + "-binding-id=" + bid
 				}
@@ -166,12 +197,12 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 					plan.Result = attachWizardCommand(req, ev.out)
 					return plan, err
 				}
-				text = annotateRetainedMetadataUpdate(text, ev.notifyAgents)
+				text = annotateRetainedMetadataUpdate(text, uapNotifyAgents)
 				ev.out.NextActions = append(ev.out.NextActions, NextAction{
 					Kind: "data_compatibility", Reason: domain.PluginDataCompatibilityWarning,
 				})
 			} else {
-				failed, reason, previewed, err := bindNotifyPreviews(ctx, &req, acquired, ev.snap, ev.runtimeRoot, ev.notifyAgents)
+				failed, reason, previewed, err := bindNotifyPreviews(ctx, &req, acquired, ev.snap, ev.runtimeRoot, uapNotifyAgents)
 				if err != nil {
 					if reason == "" {
 						mapped, mappedErr := mapPreviewFailure(ctx, req, failed, mat, id, err, ev.out)
@@ -187,8 +218,8 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 					return plan, err
 				}
 				if !previewed && req.Action == ActionRepair {
-					clients := make([]string, 0, len(ev.notifyAgents))
-					for _, agent := range ev.notifyAgents {
+					clients := make([]string, 0, len(uapNotifyAgents))
+					for _, agent := range uapNotifyAgents {
 						clients = append(clients, string(agent))
 					}
 					warning := "warning: no repair preview succeeded for " + strings.Join(clients, ", ") + "; an exact package revision or update is required"
@@ -197,7 +228,7 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 				}
 			}
 			if (req.Action == ActionUpdate || req.Action == ActionRepair) && !retainedMetadataUpdate(mat, id, req.Action) {
-				if err := prepareLegacyMigrations(&req, ev.snap, mat, id, ev.notifyAgents, explicitGlobal, explicitPrimary); err != nil {
+				if err := prepareLegacyMigrations(&req, ev.snap, mat, id, uapNotifyAgents, explicitGlobal, explicitPrimary); err != nil {
 					ev.out.Outcome, ev.out.Reason = "incomplete", "migration_preflight_failed"
 					plan.Result = attachWizardCommand(req, ev.out)
 					return plan, err
@@ -205,14 +236,14 @@ func Plan(ctx context.Context, req Request) (SetupPlan, error) {
 				if len(req.MigrationBindings) > 0 {
 					text += " portable-identity-migration=true"
 				}
-				for _, agent := range ev.notifyAgents {
+				for _, agent := range uapNotifyAgents {
 					if digest := liveBindingTreeDigest(mat, id.InstallationID, string(agent)); digest != "" {
 						text += " " + string(agent) + "-source-digest=" + digest
 						plan.annotations = append(plan.annotations, string(agent)+" current-source-digest="+digest)
 					}
 				}
 			}
-			for _, agent := range ev.notifyAgents {
+			for _, agent := range uapNotifyAgents {
 				if _, migrating := req.MigrationBindings[string(agent)]; migrating || !liveNotifyClient(mat, id.InstallationID, string(agent)) {
 					continue
 				}

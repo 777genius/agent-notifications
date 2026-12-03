@@ -47,6 +47,7 @@ type Request struct {
 	// profiles first; remaining empty roots take this snapshot. Run and
 	// Plan do not reread the process environment.
 	GlobalConfig, CodexHome, ClaudeConfig string
+	claudeMCPRoute                        claudeMCPRoute // Frozen by Plan or restored from the pending intent.
 	PiAgentDir, EnvPiAgentDir             string
 	PiAgentNotify                         *bool
 	PiDesktop, PiWebhook                  *bool

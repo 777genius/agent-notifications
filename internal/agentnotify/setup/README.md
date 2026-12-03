@@ -36,8 +36,8 @@ notification delivered; global desktop/sound/focus opt-outs remain effective.
 
 Initialization ownership is the `setupState` object in the kernel-owned explicit
 policy at `control/agent-notifications.json`, durably outside journal/state/cache.
-It contains schema, installation ID, random token, directory identity, phase and
-namespace. This is setup metadata ignored by the runtime policy reader, not a
+It contains schema, installation ID, random token, directory identity, an
+optional Btrfs subvolume identity (`volume`), phase and namespace. This is setup metadata ignored by the runtime policy reader, not a
 second routing policy or a journal schema extension.
 
 The first invocation creates an empty private `.setup-state` staging directory,

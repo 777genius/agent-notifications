@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/777genius/agent-notifications/install/uapinstaller"
@@ -287,6 +288,22 @@ func restoreOmittedFromIntent(req Request, agents []portable.Integration, intent
 				req.DataReceiptIDs[target.Client] = target.DataReceiptID
 			} else if existing != target.DataReceiptID {
 				return req, agents, portablesetup.ErrIntentConflict
+			}
+		}
+		if target.Client == string(portable.Claude) {
+			route := claudeMCPRouteUnspecified
+			switch {
+			case slices.Contains(target.Units, "agent-notify"), intent.Stage == "retire-direct", intent.Stage == "revoke-locator":
+				// UAP handoff and removal can also name a direct-mcp unit.
+				route = claudeMCPRouteUAP
+			case intent.Stage == "confirmed" && slices.Contains(target.Units, "direct-mcp") && explicitAbs(target.MCPConfig):
+				route = claudeMCPRouteDirect
+			}
+			if route != claudeMCPRouteUnspecified {
+				if req.claudeMCPRoute != claudeMCPRouteUnspecified && req.claudeMCPRoute != route {
+					return req, agents, portablesetup.ErrIntentConflict
+				}
+				req.claudeMCPRoute = route
 			}
 		}
 		if target.MCPConfig != "" {

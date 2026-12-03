@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1503,6 +1504,7 @@ func TestSetupWizardMixedUninstallHoldsClaudeE2E(t *testing.T) {
 	if got := decodeWizardJSON(t, out); got.Outcome != "completed" {
 		t.Fatalf("install both: %+v", got)
 	}
+	externalRemove := testenv.BlockCodexFixtureRemoval(t, env.codexHome)
 	out.Reset()
 	hold := append([]string{"--action", "uninstall", "--agents", "claude,codex", "--yes", "--json"}, shared...)
 	if code := executeSetupWizardWith(ctx, hold, &out, io.Discard, strings.NewReader(""), false); code != 1 {
@@ -1548,6 +1550,7 @@ func TestSetupWizardMixedUninstallHoldsClaudeE2E(t *testing.T) {
 	if !found {
 		t.Fatalf("inspect omitted pending uninstall: %+v", view.NextActions)
 	}
+	externalRemove(ctx, env.probe)
 	out.Reset()
 	resume := []string{
 		"--action", "uninstall", "--json", "--external-uninstalled",
@@ -2436,6 +2439,7 @@ func TestSetupWizardMixedUninstallHoldsCodexHooksE2E(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "codex-hook-wrapper") {
 		t.Fatalf("hooks.json after install: %s %v", data, err)
 	}
+	testenv.BlockCodexFixtureRemoval(t, env.codexHome)
 	out.Reset()
 	hold := append([]string{"--action", "uninstall", "--agents", "claude,codex", "--yes", "--json"}, shared...)
 	if code := executeSetupWizardWith(ctx, hold, &out, io.Discard, strings.NewReader(""), false); code != 1 {
@@ -3336,6 +3340,9 @@ type wizardProbeImage struct {
 	sha256 [32]byte
 }
 
+//go:embed testdata/wizard-probe.go.txt
+var wizardProbeSource string
+
 func compileWizardProbe(t *testing.T) (image wizardProbeImage, err error) {
 	dir, err := os.MkdirTemp("", "TEST-wizard-probe-build-")
 	if err != nil {
@@ -3347,92 +3354,7 @@ func compileWizardProbe(t *testing.T) (image wizardProbeImage, err error) {
 		}
 	}()
 	src := filepath.Join(dir, "probe.go")
-	if err := os.WriteFile(src, []byte(`package main
-import (
-	"encoding/json"
-	"os"
-	"path/filepath"
-	"strings"
-)
-func codex() {
-	root := os.Getenv("CODEX_HOME")
-	if root == "" { os.Exit(97) }
-	state := filepath.Join(root, "TEST-wizard-codex-installed.json")
-	args := os.Args[1:]
-	switch {
-	case len(args) == 5 && strings.Join(args[:3], " ") == "plugin marketplace add" && args[4] == "--json":
-		json.NewEncoder(os.Stdout).Encode(map[string]any{"ok": true})
-	case len(args) == 4 && args[0] == "plugin" && args[1] == "add" && args[3] == "--json":
-		name, marketplace, ok := strings.Cut(args[2], "@")
-		if !ok || name == "" || marketplace == "" { os.Exit(98) }
-		entry := map[string]any{"pluginId": args[2], "name": name, "marketplaceName": marketplace, "installed": true, "enabled": true}
-		body, err := json.Marshal(entry)
-		if err != nil || os.WriteFile(state, body, 0600) != nil { os.Exit(98) }
-		json.NewEncoder(os.Stdout).Encode(map[string]any{"ok": true})
-	case len(args) == 4 && args[0] == "plugin" && args[1] == "remove" && args[3] == "--json":
-		body, err := os.ReadFile(state)
-		var entry map[string]any
-		if err != nil || json.Unmarshal(body, &entry) != nil || entry["pluginId"] != args[2] || entry["installed"] != true { os.Exit(98) }
-		entry["installed"], entry["enabled"] = false, false
-		body, err = json.Marshal(entry)
-		if err != nil || os.WriteFile(state, body, 0600) != nil { os.Exit(98) }
-		json.NewEncoder(os.Stdout).Encode(map[string]any{"ok": true})
-	case len(args) == 5 && strings.Join(args[:3], " ") == "plugin marketplace remove" && args[4] == "--json":
-		body, err := os.ReadFile(state)
-		var entry map[string]any
-		if err != nil || json.Unmarshal(body, &entry) != nil || entry["marketplaceName"] != args[3] || entry["installed"] != false { os.Exit(98) }
-		if os.Remove(state) != nil { os.Exit(98) }
-		json.NewEncoder(os.Stdout).Encode(map[string]any{"ok": true})
-	case len(args) == 3 && strings.Join(args, " ") == "plugin list --json":
-		entries := []map[string]any{}
-		body, err := os.ReadFile(state)
-		if err == nil {
-			var entry map[string]any
-			if json.Unmarshal(body, &entry) != nil { os.Exit(98) }
-			if entry["installed"] == true { entries = append(entries, entry) }
-		} else if !os.IsNotExist(err) { os.Exit(98) }
-		json.NewEncoder(os.Stdout).Encode(map[string]any{"installed": entries})
-	default:
-		os.Exit(99)
-	}
-}
-func main() {
-	// Only the explicitly named Codex fixture uses its qualified object shape.
-	// The shared Claude probe and its array listing retain their existing path.
-	if filepath.Base(os.Args[0]) == "TEST-wizard-codex" { codex(); return }
-	if strings.Join(os.Args[1:], " ") == "plugin list --json" {
-		root := os.Getenv("CLAUDE_CONFIG_DIR")
-		listed := []map[string]any{}
-		if root != "" {
-			entries, err := os.ReadDir(filepath.Join(root, "skills"))
-			if err == nil {
-				for _, entry := range entries {
-					if !entry.IsDir() || entry.Name()[0] == '.' {
-						continue
-					}
-					path := filepath.Join(root, "skills", entry.Name())
-					body, readErr := os.ReadFile(filepath.Join(path, ".claude-plugin", "plugin.json"))
-					if readErr != nil {
-						continue
-					}
-					var manifest map[string]any
-					if json.Unmarshal(body, &manifest) != nil {
-						continue
-					}
-					name, _ := manifest["name"].(string)
-					listed = append(listed, map[string]any{
-						"id": name + "@skills-dir", "version": manifest["version"], "scope": "user",
-						"enabled": true, "installPath": path,
-					})
-				}
-			}
-		}
-		json.NewEncoder(os.Stdout).Encode(listed)
-		return
-	}
-	json.NewEncoder(os.Stdout).Encode(map[string]any{"ok": true})
-}
-`), 0600); err != nil {
+	if err := os.WriteFile(src, []byte(wizardProbeSource), 0600); err != nil {
 		return image, err
 	}
 	out := filepath.Join(dir, "probe")
@@ -3474,6 +3396,152 @@ func buildWizardProbe(t *testing.T) string {
 		t.Fatal("materialized wizard probe differs from immutable fixture", err)
 	}
 	return out
+}
+
+// The inert probe must discover only the selected installed fixture.
+func TestWizardProbeCodexDiscoveryContract(t *testing.T) {
+	probe := buildWizardProbe(t)
+	profile := t.TempDir()
+	source := t.TempDir()
+	t.Setenv("CODEX_HOME", profile)
+	const market = "agentplugins-discovery"
+	for rel, body := range map[string]string{
+		".agents/plugins/marketplace.json": `{"name":"agentplugins-discovery"}`,
+		".codex-plugin/plugin.json":        `{"name":"agent-notify","version":"1.2.3"}`,
+		"plugin.json":                      `{"name":"agent-notify","version":"1.2.3"}`,
+		"skills/notify/SKILL.md":           "fixture skill",
+		".mcp.json":                        `{"mcpServers":{"notify":{"command":"inert","type":"stdio"}}}`,
+	} {
+		path := filepath.Join(source, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(dir, stdin string, args ...string) ([]byte, error) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, probe, args...)
+		cmd.Dir = dir
+		cmd.Stdin = strings.NewReader(stdin)
+		return cmd.CombinedOutput()
+	}
+	must := func(args ...string) {
+		t.Helper()
+		if body, err := run(source, "", args...); err != nil {
+			t.Fatalf("%v: %s: %v", args, body, err)
+		}
+	}
+	must("plugin", "marketplace", "add", source, "--json")
+	must("plugin", "add", "agent-notify@"+market, "--json")
+	cwd, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The SDK uses canonical paths. Match the registered source as it would.
+	if cwd != source {
+		must("plugin", "marketplace", "add", cwd, "--json")
+		must("plugin", "add", "agent-notify@"+market, "--json")
+	}
+	cwdJSON, err := json.Marshal(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	init := "{\"id\":1,\"method\":\"initialize\"}\n{\"method\":\"initialized\"}\n"
+	skills := "{\"id\":3,\"method\":\"skills/list\",\"params\":{\"cwds\":[" + string(cwdJSON) + "],\"forceReload\":true}}\n"
+	mcp := "{\"id\":4,\"method\":\"mcpServerStatus/list\",\"params\":{\"serverName\":\"notify\",\"detail\":\"toolsAndAuthOnly\"}}\n"
+	body, err := run(cwd, init+skills+mcp, "app-server")
+	if err != nil || !strings.Contains(string(body), "agent-notify:notify") ||
+		!strings.Contains(string(body), "agent-notify@"+market) || !strings.Contains(string(body), "connected") {
+		t.Fatalf("selected fixture discovery: %s: %v", body, err)
+	}
+	for _, input := range []string{
+		init + strings.Replace(mcp, "\"notify\"", "\"foreign\"", 1),
+		init + strings.Replace(skills, string(cwdJSON), "\"foreign\"", 1),
+		init + "{\"id\":7,\"method\":\"thread/start\"}\n",
+	} {
+		if body, err := run(cwd, input, "app-server"); err == nil {
+			t.Fatalf("foreign discovery accepted: %s", body)
+		}
+	}
+	must("plugin", "remove", "agent-notify@"+market, "--json")
+	if body, err := run(cwd, init+skills+mcp, "app-server"); err == nil {
+		t.Fatalf("removed plugin still discovered: %s", body)
+	}
+}
+
+// The probe models only the fixture registry, never native Codex evidence.
+// In particular, a missing exact ID must not delete or attest a sibling.
+func TestWizardProbeCodexRegistryIsolation(t *testing.T) {
+	probe := buildWizardProbe(t)
+	profile := t.TempDir()
+	t.Setenv("CODEX_HOME", profile)
+	run := func(args ...string) ([]byte, error) {
+		cmd := exec.CommandContext(context.Background(), probe, args...)
+		return cmd.CombinedOutput()
+	}
+	mustRun := func(args ...string) []byte {
+		t.Helper()
+		body, err := run(args...)
+		if err != nil {
+			t.Fatalf("%v: %s: %v", args, body, err)
+		}
+		return body
+	}
+	for _, market := range []string{"agentplugins-one", "agentplugins-two"} {
+		root := t.TempDir()
+		for rel, body := range map[string]string{
+			".agents/plugins/marketplace.json": "{\"name\":\"" + market + "\"}",
+			".codex-plugin/plugin.json":        "{\"name\":\"agent-notify\",\"version\":\"1.2.3\"}",
+		} {
+			path := filepath.Join(root, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mustRun("plugin", "marketplace", "add", root, "--json")
+		mustRun("plugin", "add", "agent-notify@"+market, "--json")
+	}
+	check := func(want ...string) {
+		t.Helper()
+		var listed struct {
+			Installed []struct {
+				PluginID string
+				Version  string
+			}
+		}
+		if err := json.Unmarshal(mustRun("plugin", "list", "--json"), &listed); err != nil {
+			t.Fatal(err)
+		}
+		if len(listed.Installed) != len(want) {
+			t.Fatalf("unexpected registry: %+v", listed)
+		}
+		for _, id := range want {
+			found := false
+			for _, entry := range listed.Installed {
+				if entry.PluginID == id && entry.Version == "1.2.3" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("missing %s: %+v", id, listed)
+			}
+		}
+	}
+	check("agent-notify@agentplugins-one", "agent-notify@agentplugins-two")
+	mustRun("plugin", "remove", "agent-notify@agentplugins-one", "--json")
+	mustRun("plugin", "marketplace", "remove", "agentplugins-one", "--json")
+	body, err := run("plugin", "remove", "agent-notify@agentplugins-one", "--json")
+	if err == nil || !strings.Contains(string(body), "not configured or installed") {
+		t.Fatalf("missing exact absence diagnostic: %s: %v", body, err)
+	}
+	check("agent-notify@agentplugins-two")
 }
 
 func writeWizardPackage(t *testing.T, root, probe string) {

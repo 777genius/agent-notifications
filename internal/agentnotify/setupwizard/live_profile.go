@@ -130,5 +130,13 @@ func liveDataRoot(mat portablesetup.Materializer, installationID, clientID strin
 }
 
 func sameLiveProfile(profile, recorded string) bool {
-	return profileMatchesLive(profile, recorded) || profileMatchesLive(recorded, profile)
+	return profile != "" && recorded != "" && resolveLivePath(profile) == resolveLivePath(recorded)
+}
+
+func resolveLivePath(path string) string {
+	path = filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
 }

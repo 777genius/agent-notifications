@@ -355,6 +355,10 @@ func cursorLinuxSourceQualification(kernel string) string {
 		return "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1017-azure-ext4:source-ci-pr497"
 	case "7.0.0-1014-aws":
 		return "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1014-aws-ext4:source-ci-aws-20261123"
+	case "7.0.0-1020-azure":
+		// Observed in hosted run 46349679439. Candidate only; require actual
+		// physical installed E2E PASS on this exact tuple before merge.
+		return "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1020-azure-ext4:qualification-candidate"
 	default:
 		return ""
 	}

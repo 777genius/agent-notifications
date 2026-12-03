@@ -373,14 +373,8 @@ func profileMatchesLive(profile, target string) bool {
 	if profile == "" || target == "" {
 		return false
 	}
-	root := filepath.Clean(profile)
-	path := filepath.Clean(target)
-	if resolved, err := filepath.EvalSymlinks(root); err == nil {
-		root = resolved
-	}
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		path = resolved
-	}
+	root := resolveLivePath(profile)
+	path := resolveLivePath(target)
 	if path == root {
 		return true
 	}

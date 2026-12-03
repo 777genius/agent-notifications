@@ -24,5 +24,7 @@
     <string>AppIcon</string>
     <key>NSUserNotificationAlertStyle</key>
     <string>banner</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Agent Notifications focuses the exact terminal tab of the session that sent a notification when you click it.</string>
 </dict>
 </plist>
