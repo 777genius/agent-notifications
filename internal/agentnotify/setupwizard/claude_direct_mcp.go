@@ -321,7 +321,11 @@ func hasInstalledClaudeDirectMCP(ctx context.Context, req Request) bool {
 	if !explicitAbs(req.ControlRoot) {
 		return false
 	}
-	if req.ClaudeConfig != "" && !claudeConfigIsPhysicalDir(req.ClaudeConfig) {
+	// Uninstall only removes the receipt-owned entry from the explicit MCP
+	// config through the no-follow clientsetup path, so a profile that has since
+	// become a symlink (or vanished) must still reach that removal instead of
+	// reporting the registration as already absent.
+	if req.Action != ActionUninstall && req.ClaudeConfig != "" && !claudeConfigIsPhysicalDir(req.ClaudeConfig) {
 		return false
 	}
 	snap, err := installruntime.ReadInstalledSnapshot(req.ControlRoot)

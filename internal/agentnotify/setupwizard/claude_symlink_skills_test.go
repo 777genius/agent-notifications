@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package setupwizard
 
 import (
@@ -1030,5 +1032,67 @@ func TestWizardClaudeResumeKeepsUAPRemovalRoute(t *testing.T) {
 	snap, err = installruntime.ReadInstalledSnapshot(req.ControlRoot)
 	if err != nil || snap.Ledger.PendingMutation != nil || len(LiveNotifyClients(req.ControlRoot, []string{"claude"})) != 0 {
 		t.Fatalf("resume did not finish UAP removal: pending=%+v err=%v", snap.Ledger.PendingMutation, err)
+	}
+}
+
+// A profile that turns into a symlink (or disappears) after a fallback
+// install must not make uninstall report success while the MCP entry stays.
+func TestWizardClaudeSymlinkFallbackUninstallAfterProfileBecomesSymlink(t *testing.T) {
+	ctx := testCtx(t)
+	control, runtime, global, _, _ := managedRuntime(t)
+	root := filepath.Dir(control)
+	claudeConfig := filepath.Join(root, "claude-profile")
+	sharedSkills := filepath.Join(root, "shared-skills")
+	dotfiles := filepath.Join(root, "dotfiles-profile")
+	mcpConfig := filepath.Join(root, "claude.json")
+	for _, dir := range []string{claudeConfig, sharedSkills, dotfiles} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(sharedSkills, filepath.Join(claudeConfig, "skills")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+
+	off, on := false, true
+	req := Request{
+		Action:       ActionInstall,
+		Agents:       []string{"claude"},
+		Hooks:        &off,
+		AgentNotify:  &on,
+		Yes:          true,
+		ControlRoot:  control,
+		RuntimeRoot:  runtime,
+		GlobalConfig: global,
+		ClaudeConfig: claudeConfig,
+		MCPConfig:    map[string]string{"claude": mcpConfig},
+	}
+	if got, err := InstallOrUpdate(ctx, req, true); err != nil || got.Outcome != "completed" {
+		t.Fatalf("install failed: outcome=%q reason=%q err=%v", got.Outcome, got.Reason, err)
+	}
+
+	if err := os.RemoveAll(claudeConfig); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dotfiles, claudeConfig); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+
+	uninstall := req
+	uninstall.Action = ActionUninstall
+	got, err := Run(ctx, uninstall)
+	raw, readErr := os.ReadFile(mcpConfig)
+	if readErr != nil {
+		t.Fatalf("read MCP config: %v", readErr)
+	}
+	stillRegistered := strings.Contains(string(raw), "agent-notifications")
+	if stillRegistered && err == nil && got.Outcome == "completed" {
+		t.Fatalf("uninstall reported success but the MCP entry is still registered: %s", raw)
+	}
+	if !stillRegistered && (err != nil || got.Outcome != "completed") {
+		t.Fatalf("entry removed but uninstall failed: outcome=%q reason=%q err=%v", got.Outcome, got.Reason, err)
+	}
+	if stillRegistered && got.Outcome == "unchanged" {
+		t.Fatalf("uninstall silently ignored the registration: reason=%q", got.Reason)
 	}
 }
