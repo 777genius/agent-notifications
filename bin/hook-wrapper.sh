@@ -596,6 +596,14 @@ else
     fi
 fi
 
+# UserPromptSubmit only captures a macOS Ghostty tab ID. It runs on every
+# prompt, so it must never wait for (or trigger) a download or an update, and
+# hosts other than macOS have nothing to capture.
+if [ "${2:-}" = "UserPromptSubmit" ]; then
+    [ "$(uname -s 2>/dev/null)" = "Darwin" ] || exit 0
+    [ "$NEED_INSTALL" = 1 ] && exit 0
+fi
+
 # Install if needed and notify user
 if [ "$NEED_INSTALL" = 1 ]; then
     TARGET_VER=$(get_plugin_version)
