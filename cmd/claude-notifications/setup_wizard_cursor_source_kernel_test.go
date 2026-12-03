@@ -17,7 +17,7 @@ func TestCursorLinuxSourceQualificationKeepsKernelEvidenceSeparate(t *testing.T)
 		{"7.0.0-1018-aws", ""},
 		{"7.0.0-1018-aws-extra", ""},
 		{"7.0.0-1018-aws\n", ""},
-		{"7.0.0-1020-azure", "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1020-azure-ext4:qualification-candidate"},
+		{"7.0.0-1020-azure", "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1020-azure-ext4:source-ci-azure-20261203"},
 		{"7.0.0-1019-azure", ""},
 		{"7.0.0-1021-azure", ""},
 		{"7.0.0-1020-aws", ""},

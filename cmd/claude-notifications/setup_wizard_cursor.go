@@ -356,9 +356,11 @@ func cursorLinuxSourceQualification(kernel string) string {
 	case "7.0.0-1014-aws":
 		return "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1014-aws-ext4:source-ci-aws-20261123"
 	case "7.0.0-1020-azure":
-		// Observed in hosted run 46349679439. Candidate only; require actual
-		// physical installed E2E PASS on this exact tuple before merge.
-		return "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1020-azure-ext4:qualification-candidate"
+		// Source CI passed on this exact tuple (hosted run 47037222320, job
+		// 144040515526), the same evidence class as the AWS kernel above. It
+		// supplies no installed native E and no consent. The identity is
+		// persisted in user state, so it must never be renamed.
+		return "cursor-linux-amd64-ubuntu24.04.5-kernel7.0.0-1020-azure-ext4:source-ci-azure-20261203"
 	default:
 		return ""
 	}

@@ -580,3 +580,4 @@ case "${1:-}" in claim-race|wrapper-only) exit 0 ;; esac
 # any legacy diagnostics expectation cannot prevent concurrency validation.
 bash "$src/hook-wrapper-logs_test.sh"
 bash "$src/hook-claim-lifecycle_test.sh"
+bash "$src/hook-wrapper-prompt-submit_test.sh"
