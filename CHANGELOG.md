@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.51.6] - 2026-12-03
+
 ### Fixed
+- macOS / Ghostty: click-to-focus can now be enabled for most Claude Code notifications. The plugin only focused the exact Ghostty tab when it had captured that tab's terminal ID, and it only tried on plan, question and permission hooks, where it also required "claude" in the tab title. Claude Code now sets topic titles such as "✳ Plan a trip", so most sessions never got an ID and the click did nothing ("Ghostty click disabled: no verified terminal ID"). A new `UserPromptSubmit` hook now captures the frontmost Ghostty terminal when you submit a prompt. The tab title is not checked, but Ghostty must be frontmost and the tab's working directory must match the session's (for `claude -w` worktree sessions, the repository root). The hook never sends a notification, takes no duplicate-detection lock and only stores the terminal ID. It never overwrites an ID that is already stored, skips the AppleScript call unless Ghostty is the frontmost app, and never waits for a binary download or update. It is a no-op on Linux and Windows. The existing capture on plan, question and permission hooks is unchanged ([#114](https://github.com/777genius/agent-notifications/issues/114)).
 - macOS: declare `NSAppleEventsUsageDescription` in the notifier app's `Info.plist`. Without it macOS denies Apple Events from the app without a prompt and without recording the request, so the notifier never appears under Privacy & Security > Automation and Ghostty exact-tab focus falls back to window-level focus ([#113](https://github.com/777genius/agent-notifications/issues/113)).
+- Setup: on Btrfs the setup state directory is now identified by its subvolume UUID and ID, so a device renumbering after a reboot no longer makes an existing setup look foreign. Only a recorded subvolume identity relaxes the device check; legacy markers without one keep the exact `dev:ino` rule, and snapshots are still rejected ([#585](https://github.com/777genius/agent-notifications/issues/585), thanks to [@ViolinKaine](https://github.com/ViolinKaine) in [#693](https://github.com/777genius/agent-notifications/pull/693)).
+- Setup wizard: when the Claude profile's `skills/` directory is a symlink (shared dotfiles), the MCP server is now registered directly instead of aborting the whole wizard. Nothing is ever written through the symlink, and uninstall still removes the registration if the profile later becomes a symlink ([#697](https://github.com/777genius/agent-notifications/issues/697), [#699](https://github.com/777genius/agent-notifications/pull/699)).
+- Cursor on Linux: the unqualified AWS kernel `7.0.0-1018` is now refused instead of being treated as supported.
 
 ## [1.51.5] - 2026-11-25
 
