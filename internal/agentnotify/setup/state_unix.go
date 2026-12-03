@@ -60,15 +60,18 @@ func provision(ctx context.Context, o Options, s installruntime.PolicySnapshot, 
 				return s, pre, "", fail("initialization_recovery_required", fmt.Errorf("unowned %s: %w; preserve it for recovery", name, e))
 			}
 		}
+		// A new directory inherits its parent's subvolume. Resolve it before
+		// creating the stage so a failure here cannot leave an unowned empty
+		// stage that would block every retry.
+		volume, e := volumeID(root)
+		if e != nil {
+			return s, pre, "", e
+		}
 		stage, e := mkdir(root, stageName)
 		if e != nil {
 			return s, pre, "", fail("unsafe_state", e)
 		}
 		id, e := directoryID(stage)
-		var volume string
-		if e == nil {
-			volume, e = volumeID(stage)
-		}
 		_ = stage.Close()
 		if e != nil {
 			return s, pre, "", e
