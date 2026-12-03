@@ -1,0 +1,212 @@
+package main
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+// Inert fixture discovery; only a registered local source and its actual
+// delivered files can produce positive inventory. No native client is started.
+func codexDiscovery(profile string, entries map[string]map[string]any) {
+	cwd, err := os.Getwd()
+	if err != nil { os.Exit(98) }
+	var selected map[string]any
+	for _, entry := range entries {
+		source, ok := entry["source"].(map[string]any)
+		if !ok || source["source"] != "local" || source["path"] != cwd || entry["enabled"] != true { continue }
+		if selected != nil { os.Exit(98) }
+		selected = entry
+	}
+	if selected == nil { os.Exit(98) }
+	name, nameOK := selected["name"].(string)
+	market, marketOK := selected["marketplaceName"].(string)
+	version, versionOK := selected["version"].(string)
+	id, idOK := selected["pluginId"].(string)
+	if !nameOK || !marketOK || !versionOK || !idOK || name == "" || market == "" || version == "" || id != name+"@"+market { os.Exit(98) }
+	body, err := os.ReadFile(filepath.Join(cwd, "plugin.json"))
+	var manifest struct { Name, Version string }
+	if err != nil || json.Unmarshal(body, &manifest) != nil || manifest.Name != name || manifest.Version != version { os.Exit(98) }
+	skills := []any{}
+	dirs, err := os.ReadDir(filepath.Join(cwd, "skills"))
+	if err != nil && !os.IsNotExist(err) { os.Exit(98) }
+	for _, dir := range dirs {
+		if !dir.IsDir() { continue }
+		skill := filepath.Join(cwd, "skills", dir.Name(), "SKILL.md")
+		info, err := os.Stat(skill)
+		if err != nil || !info.Mode().IsRegular() { os.Exit(98) }
+		skills = append(skills, map[string]any{"name": name+":"+dir.Name(), "scope":"user", "enabled":true, "pluginId":id, "path":filepath.Join(profile,"plugins","cache",market,name,version,"skills",dir.Name(),"SKILL.md")})
+	}
+	var mcp struct { MCPServers map[string]map[string]any }
+	body, err = os.ReadFile(filepath.Join(cwd, ".mcp.json"))
+	if err == nil {
+		if json.Unmarshal(body, &mcp) != nil { os.Exit(98) }
+	} else if !os.IsNotExist(err) { os.Exit(98) }
+	decoder := json.NewDecoder(os.Stdin)
+	encoder := json.NewEncoder(os.Stdout)
+	phase := 0
+	for {
+		var request struct {
+			ID int
+			Method string
+			Params struct { Cwds []string; ForceReload bool; ServerName, Detail string }
+		}
+		if err := decoder.Decode(&request); err != nil {
+			if err == io.EOF && phase == 2 { return }
+			os.Exit(98)
+		}
+		var result any
+		switch request.Method {
+		case "initialize":
+			if phase != 0 || request.ID != 1 { os.Exit(98) }
+			phase = 1
+			result = map[string]any{"userAgent":"agentplugins/0.162.0","codexHome":profile}
+		case "initialized":
+			if phase != 1 || request.ID != 0 { os.Exit(98) }
+			phase = 2
+			continue
+		case "skills/list":
+			if phase != 2 || request.ID != 3 || len(request.Params.Cwds) != 1 || request.Params.Cwds[0] != cwd || !request.Params.ForceReload { os.Exit(98) }
+			result = map[string]any{"data":[]any{map[string]any{"cwd":cwd,"errors":[]any{},"skills":skills}}}
+		case "mcpServerStatus/list":
+			server, ok := mcp.MCPServers[request.Params.ServerName]
+			command, local := server["command"].(string)
+			_, remote := server["url"]
+			if phase != 2 || request.ID < 4 || request.Params.Detail != "toolsAndAuthOnly" || !ok || !local || strings.TrimSpace(command) == "" || remote || server["enabled"] == false || (server["type"] != nil && server["type"] != "stdio") { os.Exit(98) }
+			result = map[string]any{"data":[]any{map[string]any{"name":request.Params.ServerName,"pluginId":id,"authStatus":"unsupported","runtimeStatus":"connected","serverInfo":map[string]any{"name":"inert-"+request.Params.ServerName,"version":"1"},"tools":map[string]any{}}},"nextCursor":nil}
+		default:
+			os.Exit(98)
+		}
+		if encoder.Encode(map[string]any{"id":request.ID,"result":result}) != nil { os.Exit(98) }
+	}
+}
+func codex() {
+	root := os.Getenv("CODEX_HOME")
+	if root == "" { os.Exit(97) }
+	state := filepath.Join(root, "TEST-wizard-codex-installed.json")
+	registry := struct {
+		Marketplaces map[string]string
+		Installed map[string]map[string]any
+	}{map[string]string{}, map[string]map[string]any{}}
+	body, err := os.ReadFile(state)
+	if err == nil {
+		if json.Unmarshal(body, &registry) != nil || registry.Marketplaces == nil || registry.Installed == nil { os.Exit(98) }
+	} else if !os.IsNotExist(err) { os.Exit(98) }
+	save := func() {
+		body, err := json.Marshal(registry)
+		if err != nil || os.WriteFile(state, body, 0600) != nil { os.Exit(98) }
+		json.NewEncoder(os.Stdout).Encode(map[string]any{"ok": true})
+	}
+	absent := func() {
+		os.Stderr.WriteString("not configured or installed\n")
+		os.Exit(1)
+	}
+	args := os.Args[1:]
+	if len(args) == 1 && args[0] == "app-server" { codexDiscovery(root, registry.Installed); return }
+	switch {
+	case len(args) == 5 && strings.Join(args[:3], " ") == "plugin marketplace add" && args[4] == "--json":
+		body, err := os.ReadFile(filepath.Join(args[3], ".agents", "plugins", "marketplace.json"))
+		var market struct { Name string }
+		if err != nil || json.Unmarshal(body, &market) != nil || market.Name == "" { os.Exit(98) }
+		registry.Marketplaces[market.Name] = args[3]
+		save()
+	case len(args) == 5 && strings.Join(args[:3], " ") == "plugin marketplace update" && args[4] == "--json":
+		if registry.Marketplaces[args[3]] == "" { absent() }
+		save()
+	case len(args) == 4 && args[0] == "plugin" && args[1] == "add" && args[3] == "--json":
+		name, marketplace, ok := strings.Cut(args[2], "@")
+		source := registry.Marketplaces[marketplace]
+		if !ok || name == "" || marketplace == "" || source == "" { os.Exit(98) }
+		body, err := os.ReadFile(filepath.Join(source, ".codex-plugin", "plugin.json"))
+		var manifest struct { Name, Version string }
+		if err != nil || json.Unmarshal(body, &manifest) != nil || manifest.Name != name { os.Exit(98) }
+		version := manifest.Version
+		if version == "" { version = "local" }
+		registry.Installed[args[2]] = map[string]any{"pluginId": args[2], "name": name, "marketplaceName": marketplace, "installed": true, "enabled": true, "version": version, "source": map[string]any{"source": "local", "path": source}}
+		save()
+	case len(args) == 4 && args[0] == "plugin" && args[1] == "remove" && args[3] == "--json":
+		if _, ok := registry.Installed[args[2]]; !ok { absent() }
+		if _, err := os.Stat(filepath.Join(root, "TEST-refuse-native-remove")); err == nil { os.Exit(96) } else if !os.IsNotExist(err) { os.Exit(98) }
+		delete(registry.Installed, args[2])
+		save()
+	case len(args) == 5 && strings.Join(args[:3], " ") == "plugin marketplace remove" && args[4] == "--json":
+		if registry.Marketplaces[args[3]] == "" { absent() }
+		for _, entry := range registry.Installed {
+			if entry["marketplaceName"] == args[3] { os.Exit(98) }
+		}
+		delete(registry.Marketplaces, args[3])
+		save()
+	case len(args) == 3 && strings.Join(args, " ") == "plugin list --json":
+		entries := []map[string]any{}
+		for _, entry := range registry.Installed { entries = append(entries, entry) }
+		json.NewEncoder(os.Stdout).Encode(map[string]any{"installed": entries})
+	default:
+		os.Exit(99)
+	}
+}
+func main() {
+	// The Codex runner admits only CODEX_HOME and an explicit profile, while
+	// Claude uses CLAUDE_CONFIG_DIR. Distinguish the actual native protocol by
+	// the sanitized child environment, even when tests share the probe binary.
+	// Do not let a generic {ok:true} response attest installed/absent plugins.
+	if filepath.Base(os.Args[0]) == "TEST-wizard-codex" || os.Getenv("CODEX_HOME") != "" { codex(); return }
+	// The synthetic Claude client only attests the two known local fixture
+	// selectors after finding exactly one installed matching manifest and
+	// its projected stdio server. This is not native CLI evidence.
+	if len(os.Args) == 4 && os.Args[1] == "mcp" && os.Args[2] == "get" {
+		selector := os.Args[3]
+		server, ok := strings.CutPrefix(selector, "plugin:agent-notify:")
+		if !ok || (server != "agent-notify" && server != "agent-notifications") { os.Exit(99) }
+		root := os.Getenv("CLAUDE_CONFIG_DIR")
+		if root == "" { os.Exit(98) }
+		paths, err := filepath.Glob(filepath.Join(root, "skills", "*", ".claude-plugin", "plugin.json"))
+		if err != nil { os.Exit(98) }
+		matches := []string{}
+		for _, path := range paths {
+			body, err := os.ReadFile(path)
+			var manifest map[string]any
+			if err != nil || json.Unmarshal(body, &manifest) != nil { os.Exit(98) }
+			if manifest["name"] == "agent-notify" { matches = append(matches, filepath.Dir(filepath.Dir(path))) }
+		}
+		if len(matches) != 1 { os.Exit(98) }
+		body, err := os.ReadFile(filepath.Join(matches[0], ".mcp.json"))
+		var servers map[string]map[string]any
+		if err != nil || json.Unmarshal(body, &servers) != nil { os.Exit(98) }
+		entry := servers[server]
+		command, ok := entry["command"].(string)
+		if _, remote := entry["url"]; remote || !ok || strings.TrimSpace(command) == "" || (entry["type"] != nil && entry["type"] != "stdio") { os.Exit(98) }
+		os.Stdout.WriteString(selector + ":\n  Scope: Dynamic config (from command line)\n  Status: ✔ Connected\n  Type: stdio\n")
+		return
+	}
+	if strings.Join(os.Args[1:], " ") == "plugin list --json" {
+		root := os.Getenv("CLAUDE_CONFIG_DIR")
+		listed := []map[string]any{}
+		if root != "" {
+			entries, err := os.ReadDir(filepath.Join(root, "skills"))
+			if err == nil {
+				for _, entry := range entries {
+					if !entry.IsDir() || entry.Name()[0] == '.' {
+						continue
+					}
+					path := filepath.Join(root, "skills", entry.Name())
+					body, readErr := os.ReadFile(filepath.Join(path, ".claude-plugin", "plugin.json"))
+					if readErr != nil {
+						continue
+					}
+					var manifest map[string]any
+					if json.Unmarshal(body, &manifest) != nil {
+						continue
+					}
+					name, _ := manifest["name"].(string)
+					listed = append(listed, map[string]any{
+						"id": name + "@skills-dir", "version": manifest["version"], "scope": "user",
+						"enabled": true, "installPath": path,
+					})
+				}
+			}
+		}
+		json.NewEncoder(os.Stdout).Encode(listed)
+		return
+	}
+	json.NewEncoder(os.Stdout).Encode(map[string]any{"ok": true})
+}
