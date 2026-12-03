@@ -17,6 +17,7 @@ import (
 	"github.com/777genius/agent-notifications/internal/installruntime"
 	"github.com/777genius/agent-notifications/internal/notifier/nativeprotocol"
 	"github.com/777genius/agent-notifications/internal/strictjson"
+	"github.com/777genius/agent-notifications/internal/windowscallback"
 )
 
 var errConfig = errors.New("configuration_invalid")
@@ -219,7 +220,7 @@ func navigationStatus(s Status, p agentnotify.Policy, o *origin.Context, platfor
 	if !p.Delivery.ClickToFocus {
 		return no("disabled", "click_to_focus_disabled")
 	}
-	if (platform != "darwin" && platform != "linux" && platform != "windows") || s.OfflineCapability == "unsupported_platform" {
+	if (platform != "darwin" && platform != "linux" && (platform != "windows" || !windowscallback.Qualified)) || s.OfflineCapability == "unsupported_platform" {
 		return no("unavailable", "unsupported_platform")
 	}
 	if s.OfflineCapability != "eligible" || !p.Delivery.ExplicitEnabled {

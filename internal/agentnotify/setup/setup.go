@@ -19,6 +19,7 @@ import (
 	policyruntime "github.com/777genius/agent-notifications/internal/agentnotify/runtime"
 	"github.com/777genius/agent-notifications/internal/installruntime"
 	"github.com/777genius/agent-notifications/internal/notification"
+	"github.com/777genius/agent-notifications/internal/windowscallback"
 )
 
 // Application is an operator-selected local identity, never a payload route.
@@ -372,7 +373,7 @@ func (o Options) validatePrepared(ctx context.Context, s installruntime.PolicySn
 	if e != nil {
 		return fail("configuration_invalid", e)
 	}
-	if p.Route.LocalRouting && o.Platform == "windows" {
+	if p.Route.LocalRouting && o.Platform == "windows" && windowscallback.Qualified {
 		if p.Route.ApplicationPath != "" || p.Route.TeamID != "" || p.Route.Windows == (notification.WindowsBinding{}) {
 			return fail("windows_callback_unavailable", fmt.Errorf("explicit selected Windows generation required"))
 		}

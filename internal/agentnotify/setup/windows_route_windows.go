@@ -26,6 +26,9 @@ func stageWindowsRoute(ctx context.Context, o Options, r Request, fields map[str
 	if o.Platform != "windows" || r.Route == nil || !r.Route.LocalRouting {
 		return nil, nil
 	}
+	if !windowscallback.Qualified {
+		return nil, windowscallback.ErrUnavailable
+	}
 	if r.Route.ApplicationPath != "" || r.Route.TeamID != "" {
 		return nil, windowscallback.ErrUnavailable
 	}
