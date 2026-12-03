@@ -51,6 +51,13 @@ func attachReadiness(req Request, agents []portable.Integration, out Result, mut
 				fact.Hooks = targetReadiness(req.Action, target)
 			case "agent-notify":
 				fact.MCP = targetReadiness(req.Action, target)
+			case "direct-mcp":
+				if fact.MCP != "installed" {
+					next := targetReadiness(req.Action, target)
+					if next == "installed" || fact.MCP == "not_checked" {
+						fact.MCP = next
+					}
+				}
 			}
 		}
 		if mutationInstall && fact.MCP == "installed" && out.Outcome == "completed" {
@@ -81,7 +88,7 @@ func offerPostSetupActions(req Request, agents []portable.Integration, out Resul
 	}
 	notifyReady := make(map[string]bool)
 	for _, target := range out.Targets {
-		if target.Unit == "agent-notify" && (target.Outcome == "completed" || target.Outcome == "installed") {
+		if (target.Unit == "agent-notify" || target.Unit == "direct-mcp") && (target.Outcome == "completed" || target.Outcome == "installed") {
 			notifyReady[target.Client] = true
 		}
 	}

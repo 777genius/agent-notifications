@@ -68,6 +68,10 @@ func wizardWillMutate(hookAgents, notifyAgents []portable.Integration, portableP
 }
 
 func wizardIntentTargets(req Request, hookAgents, notifyAgents []portable.Integration) []portablesetup.IntentTarget {
+	return wizardIntentTargetsWithDirectClaude(req, hookAgents, notifyAgents, false)
+}
+
+func wizardIntentTargetsWithDirectClaude(req Request, hookAgents, notifyAgents []portable.Integration, claudeDirect bool) []portablesetup.IntentTarget {
 	byClient := map[string]*portablesetup.IntentTarget{}
 	var order []string
 	add := func(agent portable.Integration, unit string) {
@@ -85,6 +89,9 @@ func wizardIntentTargets(req Request, hookAgents, notifyAgents []portable.Integr
 			order = append(order, id)
 		}
 		target.Units = append(target.Units, unit)
+		if unit == "direct-mcp" {
+			target.MCPConfig = claudeDirectMCPConfigPath(req)
+		}
 		if unit == "agent-notify" {
 			if agent == portable.Pi {
 				target.PiChannels = &piauthority.Choices{Desktop: req.PiDesktop, Webhook: req.PiWebhook, Preimage: req.PiChannelPreimage}
@@ -117,6 +124,9 @@ func wizardIntentTargets(req Request, hookAgents, notifyAgents []portable.Integr
 				add(agent, "local-skills")
 			}
 		}
+	}
+	if claudeDirect {
+		add(portable.Claude, "direct-mcp")
 	}
 	out := make([]portablesetup.IntentTarget, 0, len(order))
 	for _, id := range order {
@@ -186,14 +196,22 @@ func knownReceiptID(mat portablesetup.Materializer, installationID, clientID str
 }
 
 func publishWizardIntent(ctx context.Context, req Request, snap installruntime.InstalledSnapshot, runtimeRoot string, hookAgents, notifyAgents []portable.Integration, portablePresent bool) (installruntime.InstalledSnapshot, *installruntime.PendingMutation, error) {
+	return publishWizardIntentWithDirectClaude(ctx, req, snap, runtimeRoot, hookAgents, notifyAgents, false, portablePresent)
+}
+
+func publishWizardIntentWithDirectClaude(ctx context.Context, req Request, snap installruntime.InstalledSnapshot, runtimeRoot string, hookAgents, notifyAgents []portable.Integration, claudeDirect bool, portablePresent bool) (installruntime.InstalledSnapshot, *installruntime.PendingMutation, error) {
 	if snap.Ledger.PendingMutation != nil {
 		reservation := *snap.Ledger.PendingMutation
 		return snap, &reservation, nil
 	}
-	if !wizardWillMutate(hookAgents, notifyAgents, portablePresent, req.Action == ActionInstall) {
+	effectiveNotify := notifyAgents
+	if claudeDirect {
+		effectiveNotify = append(append([]portable.Integration(nil), notifyAgents...), portable.Claude)
+	}
+	if !wizardWillMutate(hookAgents, effectiveNotify, portablePresent || claudeDirect, req.Action == ActionInstall) {
 		return snap, nil, nil
 	}
-	targets := wizardIntentTargets(req, hookAgents, notifyAgents)
+	targets := wizardIntentTargetsWithDirectClaude(req, hookAgents, notifyAgents, claudeDirect)
 	targets = attachKnownReceipts(req, snap, runtimeRoot, targets)
 	if len(targets) == 0 {
 		return snap, nil, nil

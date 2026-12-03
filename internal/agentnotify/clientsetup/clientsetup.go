@@ -41,6 +41,7 @@ type Request struct {
 	ClearReservation                              bool
 	Remove                                        bool
 	SkillProjection                               *SkillProjection
+	ClaudeSymlinkFallback                         bool
 }
 type Result struct {
 	Ledger     installruntime.Ledger
@@ -52,6 +53,7 @@ type ownership struct {
 	Mode, InstallationID, RuntimeRoot, ConfigPath, ConsumerID string
 	Previous                                                  registration.Ownership
 	Skill                                                     *skillOwnership `json:",omitempty"`
+	ClaudeSymlinkFallback                                     bool            `json:",omitempty"`
 }
 
 func clean(p string) bool {
@@ -73,6 +75,9 @@ func args(p registration.Provider) []string {
 	return []string{"mcp-server", "--integration", string(p)}
 }
 func validate(r Request) error {
+	if r.ClaudeSymlinkFallback && (r.Provider != registration.Claude || r.SkillProjection != nil) {
+		return ErrConflict
+	}
 	if r.Mode != Managed || (r.Provider != registration.Codex && r.Provider != registration.Claude) || r.ExpectedGeneration == 0 || !clean(r.ControlRoot) || !clean(r.RuntimeRoot) || !clean(r.ConfigPath) || !clean(r.Command) || !within(r.RuntimeRoot, r.Command) || within(r.ControlRoot, r.ConfigPath) || r.ConfigPath == r.ControlRoot || within(r.RuntimeRoot, r.ConfigPath) || r.ConfigPath == r.RuntimeRoot {
 		return ErrConflict
 	}
@@ -158,6 +163,9 @@ type Inspection struct {
 	// RegistrationPresent is actual owned transport presence, independent of its receipt.
 	RegistrationPresent bool
 	SkillProjected      bool
+	// ClaudeSymlinkFallback reflects a validated receipt even if reading
+	// or validating the client's configuration subsequently fails.
+	ClaudeSymlinkFallback bool
 }
 
 func Inspect(ctx context.Context, r Request) (Inspection, error) {
@@ -220,6 +228,7 @@ func calculate(ctx context.Context, r Request, fault func(string) error, inspect
 		}
 		var prev *registration.Ownership
 		var previousSkill *skillOwnership
+		var previousFallback bool
 		if installed {
 			var o ownership
 			if strictjson.Validate(state, strictjson.Budget{Bytes: maxState, Depth: 8, Entries: 64}) != nil {
@@ -228,6 +237,9 @@ func calculate(ctx context.Context, r Request, fault func(string) error, inspect
 			d := json.NewDecoder(bytes.NewReader(state))
 			d.DisallowUnknownFields()
 			if d.Decode(&o) != nil || (o.Schema != 1 && o.Schema != 2) || (o.Schema == 1 && o.Skill != nil) || (o.Schema == 2 && o.Skill == nil) || o.Mode != Managed || o.InstallationID != l.ID || o.RuntimeRoot != r.RuntimeRoot || o.ConfigPath != r.ConfigPath || o.ConsumerID != id || o.Previous.Provider != r.Provider || !registration.KnownServerName(o.Previous.Server) {
+				return nil, ErrConflict
+			}
+			if o.ClaudeSymlinkFallback && (r.Provider != registration.Claude || o.Skill != nil) {
 				return nil, ErrConflict
 			}
 			// encoding/json alone accepts case aliases and omitted zero-valued fields.
@@ -247,10 +259,12 @@ func calculate(ctx context.Context, r Request, fault func(string) error, inspect
 			}
 			prev = &o.Previous
 			previousSkill = o.Skill
+			previousFallback = o.ClaudeSymlinkFallback
 		}
 		if inspection != nil {
 			inspection.Registered = installed
 			inspection.SkillProjected = previousSkill != nil
+			inspection.ClaudeSymlinkFallback = previousFallback
 		}
 		skillFiles, nextSkill, skillPaths, e := projectSkill(r, l, previousSkill, inspection != nil)
 		if e != nil {
@@ -302,7 +316,11 @@ func calculate(ctx context.Context, r Request, fault func(string) error, inspect
 			if nextSkill != nil {
 				schema = 2
 			}
-			out, e := json.Marshal(ownership{schema, Managed, l.ID, r.RuntimeRoot, r.ConfigPath, id, *edited.Owned, nextSkill})
+			out, e := json.Marshal(ownership{
+				Schema: schema, Mode: Managed, InstallationID: l.ID, RuntimeRoot: r.RuntimeRoot,
+				ConfigPath: r.ConfigPath, ConsumerID: id, Previous: *edited.Owned, Skill: nextSkill,
+				ClaudeSymlinkFallback: nextSkill == nil && (previousFallback || r.ClaudeSymlinkFallback),
+			})
 			if e != nil || len(out) > maxState {
 				return nil, ErrConflict
 			}

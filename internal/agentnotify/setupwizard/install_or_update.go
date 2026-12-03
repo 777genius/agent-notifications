@@ -14,6 +14,7 @@ import (
 // phases. It preserves opt-outs and the original policy fences across every
 // phase; the caller owns argument parsing, confirmation and presentation.
 func InstallOrUpdate(ctx context.Context, req Request, preserveExistingUnits bool) (result Result, err error) {
+	applyHostSnapshots(&req)
 	var migration *StateMigrationOutcome
 	var committed []TargetResult
 	var preserved []string
@@ -63,7 +64,9 @@ func InstallOrUpdate(ctx context.Context, req Request, preserveExistingUnits boo
 	}
 	inspect := req
 	inspect.Action = ActionInspect
-	before, inspectErr := Run(ctx, inspect)
+	inspectCtx, cancelInspect := withClientSetupDeadline(ctx)
+	before, inspectErr := Run(inspectCtx, inspect)
+	cancelInspect()
 	if inspectErr != nil {
 		before.Action = string(req.Action)
 		return before, inspectErr
@@ -112,12 +115,17 @@ func InstallOrUpdate(ctx context.Context, req Request, preserveExistingUnits boo
 		expected := before.Generation
 		req.BootstrapExpectedGeneration = &expected
 	}
-	if req.PackageRoot == "" {
+	if req.PackageRoot == "" && !allNotifyAgentsDirectClaude(ctx, req) {
 		pinned, err := PinCurrentReleasePackage(ctx, req)
 		if err != nil {
 			return Result{Action: string(req.Action), Outcome: "incomplete", Reason: "package_acquisition_failed"}, err
 		}
 		req = pinned
+	}
+	if ctx != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = withClientSetupDeadline(ctx)
+		defer cancel()
 	}
 	// A group update can expose another behind client only after the first
 	// binding moves. Replan the original selection until every selected client
@@ -276,6 +284,8 @@ func validInstallOrUpdateActions(selected []string, next []NextAction) bool {
 }
 
 func verifyInstallOrUpdate(ctx context.Context, req Request, result Result) (Result, error) {
+	ctx, cancel := withClientSetupDeadline(ctx)
+	defer cancel()
 	inspect := req
 	inspect.Action = ActionInspect
 	view, err := Run(ctx, inspect)
@@ -297,6 +307,12 @@ func verifyInstallOrUpdate(ctx context.Context, req Request, result Result) (Res
 	installed := map[string]bool{}
 	for _, target := range view.Targets {
 		if target.Unit == "agent-notify" && target.Outcome == "installed" {
+			installed[target.Client] = true
+		}
+		// Inspect only reports direct-mcp installed after clientsetup
+		// validates managed ownership for that config path, so it is
+		// lifecycle evidence regardless of the current skills/ shape.
+		if target.Client == "claude" && target.Unit == "direct-mcp" && target.Outcome == "installed" {
 			installed[target.Client] = true
 		}
 	}

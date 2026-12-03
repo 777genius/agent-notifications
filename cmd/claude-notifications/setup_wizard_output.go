@@ -195,6 +195,8 @@ func writeSetupWizardIncomplete(out io.Writer, result setupwizard.Result) {
 			if target.Outcome == "completed" || target.Outcome == "installed" {
 				state = "hooks installed"
 			}
+		} else if target.Unit == "direct-mcp" && (target.Outcome == "completed" || target.Outcome == "installed") {
+			state = "MCP registration saved"
 		} else if target.Materialization == "materialized" || target.Materialization == "degraded" {
 			state = "registration saved; " + state
 		}
@@ -265,10 +267,23 @@ func setupFailureDescription(result setupwizard.Result) string {
 		return "plugin registration was saved, but client activation is not verified."
 	case "portable_install_failed":
 		return "the notification tool setup failed; inspect the selected client's registration and activation."
+	case "portable_preflight_failed":
+		return "preflight checks for the notification tool failed; run with --json to inspect details."
+	case "direct_mcp_failed":
+		return "direct MCP registration failed; inspect the client MCP configuration or run with --json for details."
+	case "client_executable_required":
+		return "the selected client executable path is required (ensure the CLI binary is on PATH or pass --client-executable)."
+	case "client_config_required":
+		return "the selected client configuration directory is required."
+	case "recovery_required", "pending_setup_required":
+		return "pending installer recovery must be completed before retrying."
 	case "post_install_incomplete":
 		return "post-install inspection could not confirm the selected notification tool."
 	case "invalid_arguments", "invalid_action":
 		return "setup arguments are invalid."
+	}
+	if strings.Contains(result.Reason, "contains a symlink component") || strings.Contains(result.Reason, "unsafe client target root") {
+		return "a managed target path contains a symlink component; run with --json to inspect details."
 	}
 	return "installation needs inspection."
 }
