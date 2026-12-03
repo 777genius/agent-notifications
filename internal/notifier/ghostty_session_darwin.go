@@ -52,6 +52,24 @@ func captureGhosttyTerminalID(configOverride, sessionID, cwd string, requireClau
 		return
 	}
 
+	if !requireClaudeTitle {
+		// Prompt-time capture runs on every prompt and must stay cheap. A stored
+		// ID is never overwritten here (a prompt typed while another tab is in
+		// front would rebind the session to the wrong tab); only refresh the
+		// file's mtime so age-based cleanup treats the session as live.
+		if loadStoredGhosttyTerminalID(sessionID) != "" {
+			if err := state.NewManager().TouchSession(sessionID); err != nil {
+				logging.Warn("Failed to refresh Ghostty state for session %s: %v", sessionID, err)
+			}
+			return
+		}
+		// Asking a Ghostty that is not frontmost (or not running) via AppleScript
+		// is wasted work and can launch the app.
+		if front, ok := frontmostBundleID(); !ok || !isGhosttyBundleID(front) {
+			return
+		}
+	}
+
 	info, err := ghosttyFrontmostTerminalInfoRunner()
 	if err != nil {
 		logging.Debug("Ghostty terminal capture skipped: %v", err)
@@ -59,15 +77,6 @@ func captureGhosttyTerminalID(configOverride, sessionID, cwd string, requireClau
 	}
 	if !ghosttyTerminalMatchesSessionCWD(info, cwd, requireClaudeTitle) {
 		logging.Debug("Ghostty terminal capture skipped: frontmost terminal did not match session cwd=%q name=%q dir=%q", cwd, info.Name, info.WorkingDirectory)
-		return
-	}
-	// Prompt-time capture runs on every prompt; when the stored ID is already
-	// current, only refresh the file's mtime (no rewrite) so age-based cleanup
-	// treats the session as live.
-	if !requireClaudeTitle && loadStoredGhosttyTerminalID(sessionID) == info.ID {
-		if err := state.NewManager().TouchSession(sessionID); err != nil {
-			logging.Warn("Failed to refresh Ghostty state for session %s: %v", sessionID, err)
-		}
 		return
 	}
 

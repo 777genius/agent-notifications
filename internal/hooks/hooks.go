@@ -317,7 +317,7 @@ func (h *Handler) HandleHook(hookEvent string, input io.Reader) error {
 	// return before any dedup lock, state write, classification or delivery,
 	// so it can never suppress or produce a notification.
 	if ev.Kind() == EventUserPromptSubmit {
-		if h.cfg.Notifications.Desktop.ClickToFocus && ev.Product == ProductClaude {
+		if h.cfg.IsDesktopEnabled() && h.cfg.Notifications.Desktop.ClickToFocus && ev.Product == ProductClaude {
 			captureGhosttyTerminalIDOnPrompt(
 				h.cfg.Notifications.Desktop.TerminalBundleID,
 				ev.Session.SessionID,

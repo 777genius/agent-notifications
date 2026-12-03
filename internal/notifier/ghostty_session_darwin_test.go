@@ -139,6 +139,7 @@ func TestGhosttyTerminalMatchesSessionCWD_PromptModeWorktreeMatchesRepoRoot(t *t
 }
 
 func TestMaybeCaptureGhosttyTerminalIDOnPrompt_PersistsTopicTitledTerminal(t *testing.T) {
+	stubFrontmostBundleID(t, "com.mitchellh.ghostty")
 	originalRunner := ghosttyFrontmostTerminalInfoRunner
 	t.Cleanup(func() {
 		ghosttyFrontmostTerminalInfoRunner = originalRunner
@@ -193,6 +194,7 @@ func TestMaybeCaptureGhosttyTerminalID_LegacyRejectsTopicTitledTerminal(t *testi
 }
 
 func TestMaybeCaptureGhosttyTerminalIDOnPrompt_SkipsWhenGhosttyNotFrontmost(t *testing.T) {
+	stubFrontmostBundleID(t, "com.mitchellh.ghostty")
 	originalRunner := ghosttyFrontmostTerminalInfoRunner
 	t.Cleanup(func() {
 		ghosttyFrontmostTerminalInfoRunner = originalRunner
@@ -232,4 +234,47 @@ func TestMaybeCaptureGhosttyTerminalIDOnPrompt_SkipsNonGhosttyTerminal(t *testin
 	if called {
 		t.Fatal("non-Ghostty terminal must not query Ghostty")
 	}
+}
+
+func stubFrontmostBundleID(t *testing.T, bundleID string) {
+	t.Helper()
+	original := frontmostBundleID
+	t.Cleanup(func() { frontmostBundleID = original })
+	frontmostBundleID = func() (string, bool) { return bundleID, true }
+}
+
+func TestMaybeCaptureGhosttyTerminalIDOnPrompt_DoesNotOverwriteStoredID(t *testing.T) {
+	stubFrontmostBundleID(t, "com.mitchellh.ghostty")
+	originalRunner := ghosttyFrontmostTerminalInfoRunner
+	t.Cleanup(func() { ghosttyFrontmostTerminalInfoRunner = originalRunner })
+
+	sessionID := "ghostty-prompt-keep-stored-id-test"
+	_ = state.NewManager().Delete(sessionID)
+	t.Cleanup(func() { _ = state.NewManager().Delete(sessionID) })
+	if err := state.NewManager().UpdateGhosttyTerminalID(sessionID, "10"); err != nil {
+		t.Fatal(err)
+	}
+
+	ghosttyFrontmostTerminalInfoRunner = func() (ghosttyFrontmostTerminalInfo, error) {
+		t.Error("osascript runner must not run when an ID is already stored")
+		return ghosttyFrontmostTerminalInfo{ID: "11", WorkingDirectory: "/repo/project", Name: "other tab"}, nil
+	}
+
+	MaybeCaptureGhosttyTerminalIDOnPrompt("com.mitchellh.ghostty", sessionID, "/repo/project")
+
+	if got := loadStoredGhosttyTerminalID(sessionID); got != "10" {
+		t.Fatalf("stored Ghostty terminal ID = %q, want the original 10", got)
+	}
+}
+
+func TestMaybeCaptureGhosttyTerminalIDOnPrompt_SkipsAppleScriptWhenOtherAppFrontmost(t *testing.T) {
+	stubFrontmostBundleID(t, "com.apple.Terminal")
+	originalRunner := ghosttyFrontmostTerminalInfoRunner
+	t.Cleanup(func() { ghosttyFrontmostTerminalInfoRunner = originalRunner })
+	ghosttyFrontmostTerminalInfoRunner = func() (ghosttyFrontmostTerminalInfo, error) {
+		t.Error("osascript runner must not run when Ghostty is not the frontmost app")
+		return ghosttyFrontmostTerminalInfo{}, nil
+	}
+
+	MaybeCaptureGhosttyTerminalIDOnPrompt("com.mitchellh.ghostty", "ghostty-prompt-other-app-test", "/repo/project")
 }
