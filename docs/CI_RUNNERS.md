@@ -91,7 +91,8 @@ These contracts require new qualification before changing provider:
 ## Cursor source qualification kernels
 
 The stock Ubuntu 24.04.5 pool has supplied `6.17.0-1022-azure`,
-`7.0.0-1017-azure` and `7.0.0-1014-aws`. Source qualification is specific to each
+`7.0.0-1017-azure`, `7.0.0-1014-aws` and `7.0.0-1020-azure`. The AWS kernel
+`7.0.0-1018` is not qualified and is refused. Source qualification is specific to each
 exact kernel and retains the Linux amd64, Ubuntu release, ext4 ancestry and
 original profile token requirements. Unknown kernels continue to refuse.
 
