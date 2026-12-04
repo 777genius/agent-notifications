@@ -10,6 +10,7 @@ import (
 
 	"github.com/777genius/agent-notifications/internal/agentnotify/journal"
 	"github.com/777genius/agent-notifications/internal/installruntime"
+	"github.com/777genius/agent-notifications/internal/windowscallback"
 )
 
 func windowsNoneFixture(t *testing.T) (Options, Request) {
@@ -63,13 +64,29 @@ func TestWindowsNoneSetupProvisionsJournalWithoutNative(t *testing.T) {
 	}
 }
 
-func TestWindowsLocalRoutingStillRequiresAppIdentity(t *testing.T) {
+func TestWindowsLocalRoutingRejectsMacAppIdentity(t *testing.T) {
 	o, r := windowsNoneFixture(t)
 	r.Route = &Route{LocalRouting: true, ApplicationPath: "/Applications/Chosen.app", TeamID: "TEAM123456"}
 	before := tree(t, filepath.Dir(o.ControlRoot))
 	_, e := Apply(contextFor(t), o, r)
 	if e == nil {
 		t.Fatal("windows local routing accepted")
+	}
+	wantReason(t, e, "windows_callback_unavailable")
+	if !reflect.DeepEqual(before, tree(t, filepath.Dir(o.ControlRoot))) {
+		t.Fatal("failure mutated state")
+	}
+}
+
+func TestWindowsLocalRoutingStaysUnsupportedUntilQualified(t *testing.T) {
+	windowscallback.Qualified = false
+	t.Cleanup(func() { windowscallback.Qualified = true })
+	o, r := windowsNoneFixture(t)
+	r.Route = &Route{LocalRouting: true, ApplicationPath: "/Applications/Chosen.app", TeamID: "TEAM123456"}
+	before := tree(t, filepath.Dir(o.ControlRoot))
+	_, e := Apply(contextFor(t), o, r)
+	if e == nil {
+		t.Fatal("unqualified windows local routing accepted")
 	}
 	wantReason(t, e, "unsupported_platform")
 	if !reflect.DeepEqual(before, tree(t, filepath.Dir(o.ControlRoot))) {

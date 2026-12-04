@@ -17,6 +17,7 @@ import (
 	"github.com/777genius/agent-notifications/internal/installruntime"
 	"github.com/777genius/agent-notifications/internal/notifier/nativeprotocol"
 	"github.com/777genius/agent-notifications/internal/strictjson"
+	"github.com/777genius/agent-notifications/internal/windowscallback"
 )
 
 var errConfig = errors.New("configuration_invalid")
@@ -97,6 +98,20 @@ func (b *Backend) policy(s installruntime.PolicySnapshot) (agentnotify.Policy, e
 		for k, v := range map[string]any{"localRouting": &p.Route.LocalRouting, "allowUnknownCaller": &p.Route.AllowUnknownCaller, "allowCallerAsserted": &p.Route.AllowCallerAsserted, "applicationPath": &p.Route.ApplicationPath, "teamID": &p.Route.TeamID, "linuxCallbackSnapshot": &p.Route.Linux} {
 			if field(m, k, v, false) != nil {
 				return p, errConfig
+			}
+		}
+		if raw, ok := m["windowsCallbackSnapshot"]; ok {
+			binding, e := object(raw)
+			if e != nil || len(binding) != 2 {
+				return p, errConfig
+			}
+			if field(binding, "snapshotPath", &p.Route.Windows.SnapshotPath, true) != nil || field(binding, "sha256", &p.Route.Windows.SHA256, true) != nil {
+				return p, errConfig
+			}
+			for key := range binding {
+				if key != "snapshotPath" && key != "sha256" {
+					return p, errConfig
+				}
 			}
 		}
 	}
@@ -205,7 +220,7 @@ func navigationStatus(s Status, p agentnotify.Policy, o *origin.Context, platfor
 	if !p.Delivery.ClickToFocus {
 		return no("disabled", "click_to_focus_disabled")
 	}
-	if (platform != "darwin" && platform != "linux") || s.OfflineCapability == "unsupported_platform" {
+	if (platform != "darwin" && platform != "linux" && (platform != "windows" || !windowscallback.Qualified)) || s.OfflineCapability == "unsupported_platform" {
 		return no("unavailable", "unsupported_platform")
 	}
 	if s.OfflineCapability != "eligible" || !p.Delivery.ExplicitEnabled {
@@ -219,6 +234,9 @@ func navigationStatus(s Status, p agentnotify.Policy, o *origin.Context, platfor
 	n := target.Navigation
 	if n.Capability != "available" {
 		return no(n.Capability, n.Reason)
+	}
+	if platform == "windows" {
+		return agentnotify.NavigationStatus{Capability: "eligible", Precision: n.Precision, Scope: n.Scope, Reason: n.Reason}
 	}
 	if platform == "linux" {
 		if target.Desktop.Linux.SnapshotPath == "" {
