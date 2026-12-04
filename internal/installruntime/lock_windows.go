@@ -11,14 +11,22 @@ import (
 	"unsafe"
 
 	"github.com/777genius/agent-notifications/internal/windowsacl"
+	"github.com/777genius/agent-notifications/internal/windowscallback"
 	"golang.org/x/sys/windows"
 )
 
 // Create only managed suffixes with the existing private policy at creation.
 // Existing system ancestors require structural custody, not private ACLs.
-func ensureLockDirectory(ctx context.Context, path string, _ os.FileMode) (resultErr error) {
+//
+// The private-DACL custody exists only for the retained desktop callback. While
+// that callback is not qualified, Windows keeps the pre-callback behaviour so
+// existing installations are not refused over their current lock directory ACL.
+func ensureLockDirectory(ctx context.Context, path string, mode os.FileMode) (resultErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if !windowscallback.Qualified {
+		return ensureDir(path, mode)
 	}
 	handles, anchors, err := windowsParentsWithSharing(path, false, false)
 	defer func() {
