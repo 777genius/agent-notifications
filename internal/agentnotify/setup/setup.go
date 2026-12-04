@@ -195,6 +195,9 @@ func Apply(ctx context.Context, o Options, r Request) (result Result, err error)
 	}
 	w, e := stageWindowsRoute(ctx, o, r, fields, s)
 	if e != nil {
+		if !windowscallback.Qualified && errors.Is(e, windowscallback.ErrUnavailable) {
+			return result, fail("unsupported_platform", fmt.Errorf("%s does not support the selected application route", o.Platform))
+		}
 		return result, fail("windows_callback_unavailable", e)
 	}
 	candidate, e := preview(s, fields, r.Enabled)

@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Windows: retained desktop callback generations and the installed cold-callback proof. The route stays disabled (`windowscallback.Qualified` is false) until the installed shipping callback evidence is accepted, so setup refuses the Windows local route and navigation status reports `unsupported_platform`.
 
+### Changed
+- Windows: the installer lock directory is now created and verified as private (owner-only DACL, no foreign write access) on every `installruntime` lock. An existing managed lock directory with a foreign write ACE is refused instead of silently reused; fix its permissions and retry. This applies independently of the callback gate.
+- Windows: `--context-file` is now accepted on Windows (it was unsupported before). This applies independently of the callback gate.
+
 ## [1.51.6] - 2026-12-03
 
 ### Fixed
