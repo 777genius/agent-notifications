@@ -6,6 +6,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -266,6 +268,19 @@ func (s *Server) handleConnection(conn net.Conn) {
 	}
 }
 
+var notificationAppCounter atomic.Uint64
+
+// Keep a stable AppName for replaceable session notifications so the server
+// can update the same notification. Separate sessions and keyless events do
+// not share the identity that makes GNOME group every daemon notification.
+func notificationAppName(replaceKey string) string {
+	if replaceKey != "" {
+		sum := sha256.Sum256([]byte(replaceKey))
+		return fmt.Sprintf("claude-notif-%x", sum[:8])
+	}
+	return fmt.Sprintf("claude-notif-%d-%d", os.Getpid(), notificationAppCounter.Add(1))
+}
+
 // handleNotification processes a notification request
 func (s *Server) handleNotification(req *NotifyRequest, strict bool) (*NotifyResponse, error) {
 	// Determine focus target
@@ -293,8 +308,12 @@ func (s *Server) handleNotification(req *NotifyRequest, strict bool) (*NotifyRes
 		}
 		cancel()
 	}
+	replaceKey := ""
+	if !strict {
+		replaceKey = req.ReplaceKey
+	}
 	n := notify.Notification{
-		AppName:       "claude-notifications",
+		AppName:       notificationAppName(replaceKey),
 		AppIcon:       req.AppIcon,
 		Summary:       req.Title,
 		Body:          req.Body,
@@ -308,10 +327,6 @@ func (s *Server) handleNotification(req *NotifyRequest, strict bool) (*NotifyRes
 	focus := (strict && strictAllowed) || (!strict && !req.NoFocus)
 	if focus {
 		n.Actions = []notify.Action{{Key: "default", Label: "Focus Terminal"}}
-	}
-	replaceKey := ""
-	if !strict {
-		replaceKey = req.ReplaceKey
 	}
 	if replaceKey != "" {
 		// Keep owner validation, send and cache update together across sessions.
