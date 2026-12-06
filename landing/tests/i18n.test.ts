@@ -72,9 +72,10 @@ test("crawler files publish every localized route", async () => {
   assert.match(robots, /Sitemap: https:\/\/agent-notifications\.com\/sitemap\.xml/);
   for (const path of ["", ...supportedLocales.filter((locale) => locale.code !== "en").map((locale) => `${locale.code}/`)])
     assert.match(sitemap, new RegExp(`<loc>https://agent-notifications\\.com/${path}</loc>`));
-  assert.match(sitemap, /hreflang="x-default"/);
-  for (const locale of supportedLocales)
-    assert.match(sitemap, new RegExp(`hreflang="${locale.code === "en" ? "en" : locale.language}"`));
+  // Localized relationships are maintained in each generated HTML head, where
+  // the browser discovery test verifies the full reciprocal set on every page.
+  // Do not publish a second, potentially incomplete set in the sitemap.
+  assert.doesNotMatch(sitemap, /hreflang=/);
   const manifest = JSON.parse(manifestText);
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
