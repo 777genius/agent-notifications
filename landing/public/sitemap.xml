@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-  <url><loc>https://agent-notifications.com/</loc><xhtml:link rel="alternate" hreflang="en" href="https://agent-notifications.com/"/><xhtml:link rel="alternate" hreflang="zh-CN" href="https://agent-notifications.com/zh/"/><xhtml:link rel="alternate" hreflang="es" href="https://agent-notifications.com/es/"/><xhtml:link rel="alternate" hreflang="fr" href="https://agent-notifications.com/fr/"/><xhtml:link rel="alternate" hreflang="de" href="https://agent-notifications.com/de/"/><xhtml:link rel="alternate" hreflang="pt-BR" href="https://agent-notifications.com/pt/"/><xhtml:link rel="alternate" hreflang="ja" href="https://agent-notifications.com/ja/"/><xhtml:link rel="alternate" hreflang="ko" href="https://agent-notifications.com/ko/"/><xhtml:link rel="alternate" hreflang="ru" href="https://agent-notifications.com/ru/"/><xhtml:link rel="alternate" hreflang="ar" href="https://agent-notifications.com/ar/"/><xhtml:link rel="alternate" hreflang="hi" href="https://agent-notifications.com/hi/"/><xhtml:link rel="alternate" hreflang="it" href="https://agent-notifications.com/it/"/><xhtml:link rel="alternate" hreflang="x-default" href="https://agent-notifications.com/"/></url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://agent-notifications.com/</loc></url>
   <url><loc>https://agent-notifications.com/zh/</loc></url>
   <url><loc>https://agent-notifications.com/es/</loc></url>
   <url><loc>https://agent-notifications.com/fr/</loc></url>
