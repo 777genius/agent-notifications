@@ -75,7 +75,7 @@ test("crawler files publish every localized route", async () => {
   // Localized relationships are maintained in each generated HTML head, where
   // the browser discovery test verifies the full reciprocal set on every page.
   // Do not publish a second, potentially incomplete set in the sitemap.
-  assert.doesNotMatch(sitemap, /hreflang=/);
+  assert.doesNotMatch(sitemap, /\bhreflang\s*=/);
   const manifest = JSON.parse(manifestText);
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
