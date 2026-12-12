@@ -16,6 +16,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/777genius/agent-notifications/internal/windowscallback"
 )
 
 func TestPrivateWindowsHandleForeignReadOnlyACE(t *testing.T) {
@@ -79,6 +81,85 @@ func TestLockWithInheritedForeignReadOnlyACE(t *testing.T) {
 	}
 	release()
 	assertLockDACLProtected(t, legacyPath)
+}
+
+// A pre-existing lock that inherited a foreign mutation ACE from its parent
+// must not block an upgrade: a writable claim protects the DACL at the managed
+// lock inode boundary. Read-only acquisition still refuses it.
+func TestWindowsLockAdoptsInheritedForeignMutationACE(t *testing.T) {
+	windowscallback.Qualified = false
+	t.Cleanup(func() { windowscallback.Qualified = true })
+	parent, _ := windowsTestDirectoryWithForeignACE(t, "OICI", windows.FILE_WRITE_DATA)
+	legacy := filepath.Join(parent, "legacy.lock")
+	if err := os.WriteFile(legacy, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if release, err := LockExisting(ctx, legacy); err == nil {
+		release()
+		t.Fatal("read-only acquisition adopted an inherited foreign mutation ACE")
+	}
+	release, err := Lock(ctx, legacy)
+	if err != nil {
+		t.Fatalf("writable claim rejected an inherited foreign mutation ACE: %v", err)
+	}
+	release()
+	assertLockDACLProtected(t, legacy)
+}
+
+// An explicit foreign mutation grant on the lock inode is tampering, not an
+// ancestor policy, and stays refused without rewriting the inode.
+func TestWindowsLockRefusesExplicitForeignMutationACE(t *testing.T) {
+	windowscallback.Qualified = false
+	t.Cleanup(func() { windowscallback.Qualified = true })
+	path := filepath.Join(t.TempDir(), "explicit.lock")
+	if err := os.WriteFile(path, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(name, windows.READ_CONTROL|windows.WRITE_DAC,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	sd, err := windows.SecurityDescriptorFromString(fmt.Sprintf(
+		"D:P(A;;FA;;;%s)(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x%08X;;;WD)",
+		user.User.Sid.String(), uint32(windows.FILE_WRITE_DATA)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		nil, nil, dacl, nil); err != nil {
+		t.Fatal(err)
+	}
+	before := lockDirectorySecurity(t, path)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if release, err := Lock(ctx, path); err == nil {
+		release()
+		t.Fatal("explicit foreign mutation ACE adopted")
+	}
+	if !reflect.DeepEqual(before, lockDirectorySecurity(t, path)) {
+		t.Fatal("refused lock inode DACL repaired")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "keep" {
+		t.Fatalf("refused lock contents changed: %q %v", data, err)
+	}
 }
 
 func assertLockDACLProtected(t *testing.T, path string) {
