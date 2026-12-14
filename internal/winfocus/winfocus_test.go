@@ -82,3 +82,29 @@ func TestHasTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestAncestorWindowStopsAtShell(t *testing.T) {
+	// hook(1) -> cmd(2) -> claude(3) -> cmd(4) -> explorer(5): Windows Terminal
+	// hosts the console by default-terminal handoff but is not an ancestor, so
+	// Explorer's "Program Manager" desktop window must not become the target.
+	parents := map[uint32]uint32{1: 2, 2: 3, 3: 4, 4: 5, 5: 0}
+	windows := map[uint32]uintptr{5: 500}
+	shell := map[uint32]bool{5: true}
+
+	hwnd, pid := ancestorWindow(1, parents, shell, func(p uint32) uintptr { return windows[p] })
+	if hwnd != 0 || pid != 0 {
+		t.Errorf("ancestorWindow = (%d, %d), want (0, 0): the shell's windows are never a target", hwnd, pid)
+	}
+}
+
+func TestAncestorWindowReturnsNearestWindowedAncestor(t *testing.T) {
+	// hook(1) -> claude(2) -> Code(3) -> explorer(4)
+	parents := map[uint32]uint32{1: 2, 2: 3, 3: 4}
+	windows := map[uint32]uintptr{3: 300, 4: 400}
+	shell := map[uint32]bool{4: true}
+
+	hwnd, pid := ancestorWindow(1, parents, shell, func(p uint32) uintptr { return windows[p] })
+	if hwnd != 300 || pid != 3 {
+		t.Errorf("ancestorWindow = (%d, %d), want (300, 3)", hwnd, pid)
+	}
+}
