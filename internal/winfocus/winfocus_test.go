@@ -86,23 +86,25 @@ func TestHasTarget(t *testing.T) {
 }
 
 func TestPickTmuxPane(t *testing.T) {
-	listing := "%26\t22576\t0\t3\t0\tlogrocket\r\n%26\t34756\tother-stuff\t2\t0\tnotifications\r\n%7\t100\twork\t1\t2\tpwsh\r\n"
+	listing := "%26\t22576\t0\t3\t0\tlogrocket\r\n%26\t34756\tother-stuff\t2\t0\tnotifications\r\n" +
+		"%7\t100\twork\t1\t2\tpwsh\r\n%8\t100\twork\t4\t0\tlinked\r\n%8\t100\tother\t1\t0\tlinked\r\n"
 	psmux := tmuxServerPIDs("/tmp/psmux-34756/default,53647,0")
 	tests := []struct {
-		name, pane     string
-		pids           map[string]bool
-		target, window string
+		name, pane             string
+		pids                   map[string]bool
+		target, window, server string
 	}{
-		{"unique pane id", "%7", nil, "work:1.2", "pwsh"},
-		{"psmux server pid breaks tie", "%26", psmux, "other-stuff:2.0", "notifications"},
-		{"tmux server pid field", "%26", tmuxServerPIDs("/tmp/tmux-501/default,22576,0"), "0:3.0", "logrocket"},
-		{"ambiguous without match", "%26", tmuxServerPIDs("/tmp/tmux-501/default,1,0"), "", ""},
-		{"missing pane", "%99", psmux, "", ""},
+		{"tmux server pid field", "%7", tmuxServerPIDs("/tmp/tmux-501/default,100,0"), "work:1.2", "pwsh", "100"},
+		{"psmux server pid breaks tie", "%26", psmux, "other-stuff:2.0", "notifications", "34756"},
+		{"unique pane on another server", "%7", psmux, "", "", ""},
+		{"no server pid match", "%26", tmuxServerPIDs("/tmp/tmux-501/default,1,0"), "", "", ""},
+		{"linked window in two sessions", "%8", tmuxServerPIDs("/tmp/tmux-501/default,100,0"), "", "", ""},
+		{"missing pane", "%99", psmux, "", "", ""},
 	}
 	for _, tt := range tests {
-		target, window := pickTmuxPane(listing, tt.pane, tt.pids)
-		if target != tt.target || window != tt.window {
-			t.Errorf("%s: got (%q, %q), want (%q, %q)", tt.name, target, window, tt.target, tt.window)
+		target, window, server := pickTmuxPane(listing, tt.pane, tt.pids)
+		if target != tt.target || window != tt.window || server != tt.server {
+			t.Errorf("%s: got (%q, %q, %q), want (%q, %q, %q)", tt.name, target, window, server, tt.target, tt.window, tt.server)
 		}
 	}
 }
@@ -118,7 +120,7 @@ func TestDecorateTitle(t *testing.T) {
 }
 
 func TestTmuxContextRoundTrip(t *testing.T) {
-	in := FocusContext{TmuxTarget: "work:2.1", TmuxWindow: "my window", TmuxPane: "%7"}
+	in := FocusContext{TmuxTarget: "work:2.1", TmuxWindow: "my window", TmuxPane: "%7", TmuxServer: "100"}
 	if !in.HasTarget() {
 		t.Fatal("tmux-only context should be a target")
 	}
@@ -150,14 +152,14 @@ func fakeTmux(t *testing.T, replies map[string]string) *[]string {
 
 func TestFocusTmux(t *testing.T) {
 	calls := fakeTmux(t, map[string]string{
-		"display-message -p -t work:2.1 #{pane_id}":    "%7\r\n",
-		"list-clients -F #{client_tty}\t#{client_pid}": "/dev/pts/1\t32280\r\n/dev/pts/2\t4411\r\n",
+		"display-message -p -t work:2.1 #{pane_id}\t#{pid}": "%7\t100\r\n",
+		"list-clients -F #{client_tty}\t#{client_pid}":      "/dev/pts/1\t32280\r\n/dev/pts/2\t4411\r\n",
 	})
-	pid, err := focusTmux(context.Background(), "work:2.1", "%7")
+	pid, err := focusTmux(context.Background(), "work:2.1", "%7", "100")
 	if err != nil || pid != 32280 {
 		t.Fatalf("focusTmux = %d, %v", pid, err)
 	}
-	want := "display-message -p -t work:2.1 #{pane_id}|list-clients -F #{client_tty}\t#{client_pid}|" +
+	want := "display-message -p -t work:2.1 #{pane_id}\t#{pid}|list-clients -F #{client_tty}\t#{client_pid}|" +
 		"switch-client -c /dev/pts/1 -t work:2.1|select-window -t work:2|select-pane -t work:2.1"
 	if got := strings.Join(*calls, "|"); got != want {
 		t.Errorf("calls:\n got  %q\n want %q", got, want)
@@ -165,26 +167,29 @@ func TestFocusTmux(t *testing.T) {
 }
 
 func TestFocusTmuxStalePane(t *testing.T) {
-	calls := fakeTmux(t, map[string]string{"display-message -p -t work:2.1 #{pane_id}": "%9\n"})
-	if _, err := focusTmux(context.Background(), "work:2.1", "%7"); err == nil {
-		t.Fatal("reused pane coordinates should be refused")
-	}
-	if len(*calls) != 1 {
-		t.Errorf("stale pane ran more than the check: %q", *calls)
+	for _, reply := range []string{"%9\t100\n", "%7\t200\n"} {
+		calls := fakeTmux(t, map[string]string{"display-message -p -t work:2.1 #{pane_id}\t#{pid}": reply})
+		if _, err := focusTmux(context.Background(), "work:2.1", "%7", "100"); err == nil {
+			t.Fatalf("reply %q: reused pane or server should be refused", reply)
+		}
+		if len(*calls) != 1 {
+			t.Errorf("reply %q: stale pane ran more than the check: %q", reply, *calls)
+		}
 	}
 }
 
 func TestFocusTmuxRejectsUnsafeTargets(t *testing.T) {
 	calls := fakeTmux(t, nil)
-	for _, tc := range [][2]string{
-		{"-t evil:1.0", "%1"}, {"work;kill-server:1.0", "%1"}, {"work:1.0;", "%1"},
-		{"work:1", "%1"}, {"work:1.0", "1"}, {"work:1.0", ""},
+	for _, tc := range [][3]string{
+		{"-t evil:1.0", "%1", "1"}, {"work;kill-server:1.0", "%1", "1"}, {"work:1.0;", "%1", "1"},
+		{"work:1", "%1", "1"}, {"work:1.0", "1", "1"}, {"work:1.0", "", "1"},
+		{"work:1.0", "%1", ""}, {"work:1.0", "%1", "-1"},
 	} {
-		if _, err := focusTmux(context.Background(), tc[0], tc[1]); err == nil {
-			t.Errorf("accepted target %q pane %q", tc[0], tc[1])
+		if _, err := focusTmux(context.Background(), tc[0], tc[1], tc[2]); err == nil {
+			t.Errorf("accepted target %q pane %q server %q", tc[0], tc[1], tc[2])
 		}
 	}
-	if pid, err := focusTmux(context.Background(), "", ""); pid != 0 || err != nil {
+	if pid, err := focusTmux(context.Background(), "", "", ""); pid != 0 || err != nil {
 		t.Errorf("empty target = %d, %v", pid, err)
 	}
 	if len(*calls) != 0 {
@@ -199,7 +204,7 @@ func TestCaptureTmux(t *testing.T) {
 		"list-panes -a -F #{pane_id}\t#{pid}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{window_name}": "%26\t22576\t0\t3\t0\tlogrocket\n%26\t34756\tother-stuff\t2\t0\tnotifications\n",
 	})
 	got := CaptureTmux(context.Background(), FocusContext{Folder: "x"})
-	want := FocusContext{Folder: "x", TmuxTarget: "other-stuff:2.0", TmuxWindow: "notifications", TmuxPane: "%26"}
+	want := FocusContext{Folder: "x", TmuxTarget: "other-stuff:2.0", TmuxWindow: "notifications", TmuxPane: "%26", TmuxServer: "34756"}
 	if got != want {
 		t.Errorf("CaptureTmux = %+v, want %+v", got, want)
 	}

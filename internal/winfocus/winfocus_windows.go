@@ -267,7 +267,7 @@ func HideConsole() {
 
 // Focus raises the terminal window described by ctx to the foreground.
 func Focus(ctx FocusContext) error {
-	clientPID, tmuxErr := focusTmux(context.Background(), ctx.TmuxTarget, ctx.TmuxPane)
+	clientPID, tmuxErr := focusTmux(context.Background(), ctx.TmuxTarget, ctx.TmuxPane, ctx.TmuxServer)
 	if url := warpfocus.Normalize(ctx.WarpURL); url != "" {
 		if err := warpfocus.Open(url); err == nil {
 			return tmuxErr
