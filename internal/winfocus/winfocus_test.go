@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEncodeDecodeURIRoundTrip(t *testing.T) {
@@ -152,15 +153,15 @@ func fakeTmux(t *testing.T, replies map[string]string) *[]string {
 
 func TestFocusTmux(t *testing.T) {
 	calls := fakeTmux(t, map[string]string{
-		"display-message -p -t work:2.1 #{pane_id}\t#{pid}": "%7\t100\r\n",
-		"list-clients -F #{client_tty}\t#{client_pid}":      "/dev/pts/1\t32280\r\n/dev/pts/2\t4411\r\n",
+		"display-message -p -t work:2.1 #{pane_id}\t#{pid}":               "%7\t100\r\n",
+		"list-clients -F #{client_tty}\t#{client_pid}\t#{client_session}": "/dev/pts/1\t32280\tother\r\n/dev/pts/2\t4411\twork\r\n",
 	})
 	pid, err := focusTmux(context.Background(), "work:2.1", "%7", "100")
-	if err != nil || pid != 32280 {
+	if err != nil || pid != 4411 {
 		t.Fatalf("focusTmux = %d, %v", pid, err)
 	}
-	want := "display-message -p -t work:2.1 #{pane_id}\t#{pid}|list-clients -F #{client_tty}\t#{client_pid}|" +
-		"switch-client -c /dev/pts/1 -t work:2.1|select-window -t work:2|select-pane -t work:2.1"
+	want := "display-message -p -t work:2.1 #{pane_id}\t#{pid}|list-clients -F #{client_tty}\t#{client_pid}\t#{client_session}|" +
+		"switch-client -c /dev/pts/2 -t work:2.1|select-window -t work:2|select-pane -t work:2.1"
 	if got := strings.Join(*calls, "|"); got != want {
 		t.Errorf("calls:\n got  %q\n want %q", got, want)
 	}
@@ -219,5 +220,25 @@ func TestCaptureTmux(t *testing.T) {
 	t.Setenv("TMUX", "")
 	if got := CaptureTmux(context.Background(), FocusContext{Folder: "x"}); got != (FocusContext{Folder: "x"}) {
 		t.Errorf("outside tmux changed context: %+v", got)
+	}
+}
+
+func TestTmuxClientFallsBackToFirst(t *testing.T) {
+	fakeTmux(t, map[string]string{
+		"list-clients -F #{client_tty}\t#{client_pid}\t#{client_session}": "/dev/pts/1\t32280\tother\n/dev/pts/2\t4411\telse\n",
+	})
+	if tty, pid := tmuxClient(context.Background(), "work"); tty != "/dev/pts/1" || pid != 32280 {
+		t.Errorf("tmuxClient = %q, %d", tty, pid)
+	}
+}
+
+func TestCaptureTmuxSkipsShortBudget(t *testing.T) {
+	t.Setenv("TMUX", "/tmp/psmux-34756/default,53647,0")
+	t.Setenv("TMUX_PANE", "%26")
+	calls := fakeTmux(t, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if got := CaptureTmux(ctx, FocusContext{Folder: "x"}); got.TmuxTarget != "" || len(*calls) != 0 {
+		t.Errorf("short budget captured %+v, calls %q", got, *calls)
 	}
 }

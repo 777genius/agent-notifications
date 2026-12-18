@@ -266,13 +266,14 @@ func HideConsole() {
 }
 
 // Focus raises the terminal window described by ctx to the foreground.
+// A Warp link owns activation when present; tmux switching applies otherwise.
 func Focus(ctx FocusContext) error {
-	clientPID, tmuxErr := focusTmux(context.Background(), ctx.TmuxTarget, ctx.TmuxPane, ctx.TmuxServer)
 	if url := warpfocus.Normalize(ctx.WarpURL); url != "" {
 		if err := warpfocus.Open(url); err == nil {
-			return tmuxErr
+			return nil
 		}
 	}
+	clientPID, tmuxErr := focusTmux(context.Background(), ctx.TmuxTarget, ctx.TmuxPane, ctx.TmuxServer)
 	hwnd := ancestorWindow(clientPID, ctx.Folder, uintptr(ctx.HWND))
 	if hwnd == 0 {
 		hwnd = resolveWindow(ctx)

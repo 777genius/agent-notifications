@@ -37,12 +37,18 @@ var tmuxPaneRe = regexp.MustCompile(`^%[0-9]+$`)
 var tmuxServerRe = regexp.MustCompile(`^[0-9]+$`)
 
 // CaptureTmux adds the tmux pane hosting this process to c; outside tmux c is
-// returned unchanged.
+// returned unchanged. The lookup is skipped when under a second of the
+// caller's budget is left, so later delivery stages keep their time.
 func CaptureTmux(ctx context.Context, c FocusContext) FocusContext {
 	pane, env := os.Getenv("TMUX_PANE"), os.Getenv("TMUX")
 	if env == "" || pane == "" || ctx.Err() != nil {
 		return c
 	}
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < time.Second {
+		return c
+	}
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
 	out, err := runTmux(ctx, "list-panes", "-a", "-F",
 		"#{pane_id}\t#{pid}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{window_name}")
 	if err != nil {
@@ -110,7 +116,7 @@ func focusTmux(ctx context.Context, target, pane, server string) (uint32, error)
 	if err != nil || strings.TrimSpace(string(out)) != pane+"\t"+server {
 		return 0, fmt.Errorf("winfocus: tmux %s is no longer pane %s on server %s", target, pane, server)
 	}
-	tty, pid := tmuxClient(ctx)
+	tty, pid := tmuxClient(ctx, strings.SplitN(target, ":", 2)[0])
 	if tty != "" {
 		if _, err := runTmux(ctx, "switch-client", "-c", tty, "-t", target); err != nil {
 			return 0, fmt.Errorf("winfocus: tmux switch-client %s: %w", target, err)
@@ -125,14 +131,26 @@ func focusTmux(ctx context.Context, target, pane, server string) (uint32, error)
 	return pid, nil
 }
 
-// tmuxClient returns the tty and pid of the first attached client, if any.
-func tmuxClient(ctx context.Context) (string, uint32) {
-	out, err := runTmux(ctx, "list-clients", "-F", "#{client_tty}\t#{client_pid}")
+// tmuxClient returns the tty and pid of the attached client showing session,
+// else of the first attached client, if any.
+func tmuxClient(ctx context.Context, session string) (string, uint32) {
+	out, err := runTmux(ctx, "list-clients", "-F", "#{client_tty}\t#{client_pid}\t#{client_session}")
 	if err != nil {
 		return "", 0
 	}
-	first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	tty, pidText, _ := strings.Cut(strings.TrimSpace(first), "\t")
-	pid, _ := strconv.ParseUint(pidText, 10, 32)
-	return tty, uint32(pid)
+	var chosen []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.SplitN(strings.TrimSpace(line), "\t", 3)
+		if len(f) != 3 {
+			continue
+		}
+		if chosen == nil || (f[2] == session && chosen[2] != session) {
+			chosen = f
+		}
+	}
+	if chosen == nil {
+		return "", 0
+	}
+	pid, _ := strconv.ParseUint(chosen[1], 10, 32)
+	return chosen[0], uint32(pid)
 }
