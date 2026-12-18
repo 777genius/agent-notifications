@@ -5,6 +5,7 @@ package winfocus
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -23,11 +24,24 @@ type FocusContext struct {
 	Title   string `json:"t,omitempty"` // window title at notify time (fallback match)
 	Folder  string `json:"f,omitempty"` // project folder name (fallback match)
 	WarpURL string `json:"u,omitempty"` // Warp session deep link ($WARP_FOCUS_URL)
+
+	TmuxTarget string `json:"x,omitempty"` // tmux "session:window.pane" to switch to
+	TmuxWindow string `json:"w,omitempty"` // tmux window name, for the toast title
+	TmuxPane   string `json:"i,omitempty"` // tmux pane id, rechecked before switching
+	TmuxServer string `json:"s,omitempty"` // tmux server pid, rechecked before switching
 }
 
 // HasTarget reports whether the context carries any usable focus hint.
 func (c FocusContext) HasTarget() bool {
-	return c.HWND != 0 || c.PID != 0 || c.Title != "" || c.Folder != "" || c.WarpURL != ""
+	return c.HWND != 0 || c.PID != 0 || c.Title != "" || c.Folder != "" || c.WarpURL != "" || c.TmuxTarget != ""
+}
+
+// DecorateTitle appends the tmux window to title, e.g. "✅ Completed · pwsh (work:2)".
+func DecorateTitle(title string, c FocusContext) string {
+	if c.TmuxTarget == "" {
+		return title
+	}
+	return fmt.Sprintf("%s · %s (%s)", title, c.TmuxWindow, tmuxWindowTarget(c.TmuxTarget))
 }
 
 // EncodeURI renders the context as "claude-notify-focus:<base64url-json>".

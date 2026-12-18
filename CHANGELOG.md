@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Windows: click-to-focus inside tmux and psmux. The toast title names the tmux window, and a click switches the attached client to the originating session, window and pane before raising its terminal window. Outside tmux nothing changes.
 - Windows: retained desktop callback generations and the installed cold-callback proof. The route stays disabled (`windowscallback.Qualified` is false) until the installed shipping callback evidence is accepted, so setup refuses the Windows local route and navigation status reports `unsupported_platform`.
 
 ### Changed
