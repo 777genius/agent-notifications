@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows: the private installer lock directory (owner-only DACL, no foreign write access) is part of the retained desktop callback and applies only once that callback is qualified. While it is gated off, the installer lock keeps its previous behaviour and existing installations are not refused over their lock directory permissions.
 - Windows: `--context-file` is now accepted on Windows (it was unsupported before). This applies independently of the callback gate.
 
+### Fixed
+- Windows: updates no longer fail on a machine where the plugin's control directories inherit a foreign mutation grant (for example a Codex sandbox group granted `Modify` and `DeleteChild` on `%USERPROFILE%\.claude` or `%APPDATA%`). A writable installer claim now adopts inherited-only foreign mutation ACEs by protecting the lock inode's DACL with the current user, SYSTEM and Administrators, so an existing lock left behind by an earlier attempt cannot block the upgrade. Explicit foreign mutation grants on the lock itself are still treated as tampering and refused, and read-only acquisitions still never modify the inode.
+
 ## [1.51.6] - 2026-12-03
 
 ### Fixed

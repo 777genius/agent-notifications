@@ -143,15 +143,26 @@ func openLock(path string, create bool) (*os.File, error) {
 		f.Close()
 		return nil, fmt.Errorf("installation lock requires a regular non-reparse inode")
 	}
-	canonical, err := inspectPrivateWindowsHandle(h)
+	canonical, inheritedOnly, err := classifyPrivateWindowsHandle(h)
 	if err != nil {
-		f.Close()
-		return nil, err
+		// A writable claim may adopt foreign mutation grants that were inherited
+		// from an ancestor (for example a sandbox group granted access to the
+		// plugin cache by another tool). Explicit grants on the lock inode itself
+		// are tampering and are never adopted.
+		if !create || !inheritedOnly {
+			f.Close()
+			return nil, err
+		}
+		canonical = false
 	}
 	// Repeated observation claims reuse the permanent inode. Do not rewrite
 	// already canonical security metadata, but retain legacy ACL adoption.
 	if create && !canonical {
 		if err := restrictPrivateWindowsHandle(h); err != nil {
+			f.Close()
+			return nil, err
+		}
+		if _, _, err := classifyPrivateWindowsHandle(h); err != nil {
 			f.Close()
 			return nil, err
 		}
@@ -185,48 +196,70 @@ func privateWindowsHandle(h windows.Handle) error {
 }
 
 // Validation and canonicality use the same handle-bound security snapshot.
-func inspectPrivateWindowsHandle(h windows.Handle) (bool, error) {
+// inheritedOnly reports that every foreign mutation grant carries the Windows
+// INHERITED_ACE flag, so a writable claim may adopt it by protecting the DACL
+// at the managed lock inode boundary.
+func classifyPrivateWindowsHandle(h windows.Handle) (canonical bool, inheritedOnly bool, err error) {
 	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
-		return false, observedWindowsAPI("GetSecurityInfo", err)
+		return false, false, observedWindowsAPI("GetSecurityInfo", err)
 	}
 	owner, _, err := sd.Owner()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if owner == nil || (!owner.Equals(user.User.Sid) && owner.String() != "S-1-5-18" && owner.String() != "S-1-5-32-544") {
-		return false, fmt.Errorf("managed inode owner mismatch")
+		return false, false, fmt.Errorf("managed inode owner mismatch")
 	}
 	acl, _, err := sd.DACL()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if acl == nil {
-		return false, fmt.Errorf("managed inode requires a private DACL")
+		return false, false, fmt.Errorf("managed inode requires a private DACL")
 	}
+	var inheritedViolation *admissionObservation
 	for i := uint32(0); i < uint32(acl.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(acl, i, &ace); err != nil {
-			return false, observedWindowsAPI("GetAce", err)
+			return false, false, observedWindowsAPI("GetAce", err)
 		}
 		if ace.Header.AceType == windows.ACCESS_DENIED_ACE_TYPE {
 			continue
 		}
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
-			return false, fmt.Errorf("unsupported managed inode ACL")
+			return false, false, fmt.Errorf("unsupported managed inode ACL")
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		if !sid.Equals(user.User.Sid) && !sid.IsWellKnown(windows.WinLocalSystemSid) && !sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) && !windowsacl.AllowsForeignReadOnly(ace.Mask) {
-			kind, flags, mask := ace.Header.AceType, ace.Header.AceFlags, uint32(ace.Mask)
-			return false, &admissionObservation{Classification: "foreign_mutation_ace", ACEType: &kind, ACEFlags: &flags, AccessMask: &mask,
-				Err: fmt.Errorf("managed inode DACL grants foreign access (ace_type=%d ace_flags=%d access_mask=0x%08x)", kind, flags, mask)}
+		if sid.Equals(user.User.Sid) || sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) || windowsacl.AllowsForeignReadOnly(ace.Mask) {
+			continue
+		}
+		kind, flags, mask := ace.Header.AceType, ace.Header.AceFlags, uint32(ace.Mask)
+		observation := &admissionObservation{Classification: "foreign_mutation_ace", ACEType: &kind, ACEFlags: &flags, AccessMask: &mask,
+			Err: fmt.Errorf("managed inode DACL grants foreign access (ace_type=%d ace_flags=%d access_mask=0x%08x)", kind, flags, mask)}
+		if ace.Header.AceFlags&windows.INHERITED_ACE == 0 {
+			return false, false, observation
+		}
+		if inheritedViolation == nil {
+			inheritedViolation = observation
 		}
 	}
-	return canonicalPrivateWindowsDescriptor(sd, user.User.Sid)
+	if inheritedViolation != nil {
+		return false, true, inheritedViolation
+	}
+	canonical, err = canonicalPrivateWindowsDescriptor(sd, user.User.Sid)
+	return canonical, false, err
+}
+
+// inspectPrivateWindowsHandle is the strict, read-only view: inherited foreign
+// mutation grants are rejected exactly like explicit ones.
+func inspectPrivateWindowsHandle(h windows.Handle) (bool, error) {
+	canonical, _, err := classifyPrivateWindowsHandle(h)
+	return canonical, err
 }
 
 // Canonical locks retain either the installation policy or the tighter
