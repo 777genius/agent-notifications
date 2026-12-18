@@ -68,7 +68,8 @@ func sendWindowsNotification(title, body, appIcon string, cfg *config.Config, cw
 		Icon:  appIcon,
 	}
 
-	if ctx, ok := winfocus.CaptureFocusContext(cwd); ok && ctx.HasTarget() {
+	ctx, _ := winfocus.CaptureFocusContext(cwd)
+	if ctx = winfocus.CaptureTmux(context.Background(), ctx); ctx.HasTarget() {
 		n.ActivationType = "protocol"
 		n.ActivationArguments = ctx.EncodeURI()
 		n.Title = winfocus.DecorateTitle(title, ctx)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -13,34 +14,43 @@ import (
 	"github.com/777genius/agent-notifications/internal/platform"
 )
 
-// runTmux runs the tmux CLI (psmux ships both names) without a console window.
-var runTmux = func(args ...string) ([]byte, error) {
+// runTmux runs the tmux CLI (psmux ships both names) without a console window,
+// capped at two seconds within the caller's budget.
+var runTmux = func(ctx context.Context, args ...string) ([]byte, error) {
 	bin, err := exec.LookPath("tmux")
 	if err != nil {
 		if bin, err = exec.LookPath("psmux"); err != nil {
 			return nil, err
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	platform.SetDetachedProcAttr(cmd)
 	return cmd.Output()
 }
 
-// captureTmux returns the "session:window.pane" target and window name of the
-// pane hosting this process, or empty strings outside tmux.
-func captureTmux() (target, window string) {
+// Targets arrive through a clickable URI, so only "session:window.pane" with no
+// flag prefix or command separators is accepted.
+var tmuxTargetRe = regexp.MustCompile(`^[^-;:\r\n][^;:\r\n]*:[0-9]+\.[0-9]+$`)
+var tmuxPaneRe = regexp.MustCompile(`^%[0-9]+$`)
+
+// CaptureTmux adds the tmux pane hosting this process to c; outside tmux c is
+// returned unchanged.
+func CaptureTmux(ctx context.Context, c FocusContext) FocusContext {
 	pane, env := os.Getenv("TMUX_PANE"), os.Getenv("TMUX")
-	if env == "" || pane == "" {
-		return "", ""
+	if env == "" || pane == "" || ctx.Err() != nil {
+		return c
 	}
-	out, err := runTmux("list-panes", "-a", "-F",
+	out, err := runTmux(ctx, "list-panes", "-a", "-F",
 		"#{pane_id}\t#{pid}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{window_name}")
 	if err != nil {
-		return "", ""
+		return c
 	}
-	return pickTmuxPane(string(out), pane, tmuxServerPIDs(env))
+	if target, window := pickTmuxPane(string(out), pane, tmuxServerPIDs(env)); target != "" {
+		c.TmuxTarget, c.TmuxWindow, c.TmuxPane = target, window, pane
+	}
+	return c
 }
 
 // tmuxServerPIDs extracts server pid candidates from $TMUX: tmux puts it in the
@@ -89,33 +99,42 @@ func tmuxWindowTarget(target string) string {
 	return target
 }
 
-// focusTmux points the attached client at target. The target comes from a
-// clickable URI, so anything that could parse as a flag is refused.
-func focusTmux(target string) error {
+// focusTmux points the first attached client at target after confirming it is
+// still the captured pane, and returns that client's pid for raising its window.
+func focusTmux(ctx context.Context, target, pane string) (uint32, error) {
 	if target == "" {
-		return nil
+		return 0, nil
 	}
-	if strings.HasPrefix(target, "-") {
-		return fmt.Errorf("winfocus: invalid tmux target %q", target)
+	if !tmuxTargetRe.MatchString(target) || !tmuxPaneRe.MatchString(pane) {
+		return 0, fmt.Errorf("winfocus: invalid tmux target %q pane %q", target, pane)
 	}
-	// Fails harmlessly when no client is attached; select-* still applies.
-	_, _ = runTmux("switch-client", "-t", target)
-	if _, err := runTmux("select-window", "-t", tmuxWindowTarget(target)); err != nil {
-		return fmt.Errorf("winfocus: tmux select-window %s: %w", target, err)
+	out, err := runTmux(ctx, "display-message", "-p", "-t", target, "#{pane_id}")
+	if err != nil || strings.TrimSpace(string(out)) != pane {
+		return 0, fmt.Errorf("winfocus: tmux %s is no longer pane %s", target, pane)
 	}
-	if _, err := runTmux("select-pane", "-t", target); err != nil {
-		return fmt.Errorf("winfocus: tmux select-pane %s: %w", target, err)
+	tty, pid := tmuxClient(ctx)
+	if tty != "" {
+		if _, err := runTmux(ctx, "switch-client", "-c", tty, "-t", target); err != nil {
+			return 0, fmt.Errorf("winfocus: tmux switch-client %s: %w", target, err)
+		}
 	}
-	return nil
+	if _, err := runTmux(ctx, "select-window", "-t", tmuxWindowTarget(target)); err != nil {
+		return pid, fmt.Errorf("winfocus: tmux select-window %s: %w", target, err)
+	}
+	if _, err := runTmux(ctx, "select-pane", "-t", target); err != nil {
+		return pid, fmt.Errorf("winfocus: tmux select-pane %s: %w", target, err)
+	}
+	return pid, nil
 }
 
-// tmuxClientPID returns the pid of the first attached tmux client, or 0.
-func tmuxClientPID() uint32 {
-	out, err := runTmux("list-clients", "-F", "#{client_pid}")
+// tmuxClient returns the tty and pid of the first attached client, if any.
+func tmuxClient(ctx context.Context) (string, uint32) {
+	out, err := runTmux(ctx, "list-clients", "-F", "#{client_tty}\t#{client_pid}")
 	if err != nil {
-		return 0
+		return "", 0
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	pid, _ := strconv.ParseUint(strings.TrimSpace(first), 10, 32)
-	return uint32(pid)
+	tty, pidText, _ := strings.Cut(strings.TrimSpace(first), "\t")
+	pid, _ := strconv.ParseUint(pidText, 10, 32)
+	return tty, uint32(pid)
 }

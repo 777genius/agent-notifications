@@ -20,7 +20,8 @@ func (n *Notifier) sendNativeDesktopContext(ctx context.Context, sound, title, b
 		if err := winfocus.EnsureRegistered(); err != nil {
 			return err
 		}
-		if focus, ok := winfocus.CaptureContext(ctx, cwd); ok && focus.HasTarget() {
+		focus, _ := winfocus.CaptureContext(ctx, cwd)
+		if focus = winfocus.CaptureTmux(ctx, focus); focus.HasTarget() {
 			toast.ActivationType, toast.ActivationArguments = "protocol", focus.EncodeURI()
 			toast.Title = winfocus.DecorateTitle(title, focus)
 		}

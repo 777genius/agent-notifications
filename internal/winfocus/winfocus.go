@@ -27,6 +27,7 @@ type FocusContext struct {
 
 	TmuxTarget string `json:"x,omitempty"` // tmux "session:window.pane" to switch to
 	TmuxWindow string `json:"w,omitempty"` // tmux window name, for the toast title
+	TmuxPane   string `json:"i,omitempty"` // tmux pane id, rechecked before switching
 }
 
 // HasTarget reports whether the context carries any usable focus hint.

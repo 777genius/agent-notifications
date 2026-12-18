@@ -4,6 +4,7 @@ package winfocus
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -206,7 +207,6 @@ func captureFocusContext(cwd, warpURL string) (FocusContext, bool) {
 		Folder:  folder,
 		WarpURL: warpURL,
 	}
-	ctx.TmuxTarget, ctx.TmuxWindow = captureTmux()
 
 	pid := windows.GetCurrentProcessId()
 	seen := map[uint32]bool{}
@@ -267,36 +267,31 @@ func HideConsole() {
 
 // Focus raises the terminal window described by ctx to the foreground.
 func Focus(ctx FocusContext) error {
-	tmuxErr := focusTmux(ctx.TmuxTarget)
+	clientPID, tmuxErr := focusTmux(context.Background(), ctx.TmuxTarget, ctx.TmuxPane)
 	if url := warpfocus.Normalize(ctx.WarpURL); url != "" {
 		if err := warpfocus.Open(url); err == nil {
 			return tmuxErr
 		}
 	}
-	var hwnd uintptr
-	if ctx.TmuxTarget != "" {
-		hwnd = ancestorWindow(tmuxClientPID())
-	}
+	hwnd := ancestorWindow(clientPID, ctx.Folder, uintptr(ctx.HWND))
 	if hwnd == 0 {
 		hwnd = resolveWindow(ctx)
 	}
 	if hwnd == 0 {
-		if ctx.TmuxTarget != "" && tmuxErr == nil {
-			return nil
-		}
-		return fmt.Errorf("winfocus: no matching window for %+v", ctx)
+		return errors.Join(tmuxErr, fmt.Errorf("winfocus: no matching window for %+v", ctx))
 	}
 	forceForeground(hwnd)
 	return tmuxErr
 }
 
-// ancestorWindow returns the first visible top-level window owned by pid or an
-// ancestor, e.g. the terminal hosting a tmux client process.
-func ancestorWindow(pid uint32) uintptr {
+// ancestorWindow returns the window of pid or its nearest windowed ancestor,
+// e.g. the terminal hosting a tmux client; folder and hint pick among a
+// process's windows the same way capture does.
+func ancestorWindow(pid uint32, folder string, hint uintptr) uintptr {
 	list, parents := enumTopLevelWindows(), parentMap()
 	for seen := map[uint32]bool{}; pid != 0 && !seen[pid]; pid = parents[pid] {
 		seen[pid] = true
-		if hwnd := windowForPID(list, pid, "", 0); hwnd != 0 {
+		if hwnd := windowForPID(list, pid, folder, hint); hwnd != 0 {
 			return hwnd
 		}
 	}

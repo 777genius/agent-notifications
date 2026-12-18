@@ -1,6 +1,8 @@
 package winfocus
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -116,7 +118,7 @@ func TestDecorateTitle(t *testing.T) {
 }
 
 func TestTmuxContextRoundTrip(t *testing.T) {
-	in := FocusContext{TmuxTarget: "work:2.1", TmuxWindow: "my window"}
+	in := FocusContext{TmuxTarget: "work:2.1", TmuxWindow: "my window", TmuxPane: "%7"}
 	if !in.HasTarget() {
 		t.Fatal("tmux-only context should be a target")
 	}
@@ -126,41 +128,91 @@ func TestTmuxContextRoundTrip(t *testing.T) {
 	}
 }
 
-func TestFocusTmux(t *testing.T) {
+// fakeTmux answers runTmux calls from a table keyed by the joined args.
+func fakeTmux(t *testing.T, replies map[string]string) *[]string {
+	t.Helper()
 	var calls []string
 	orig := runTmux
-	defer func() { runTmux = orig }()
-	runTmux = func(args ...string) ([]byte, error) {
-		calls = append(calls, strings.Join(args, " "))
-		return nil, nil
+	t.Cleanup(func() { runTmux = orig })
+	runTmux = func(_ context.Context, args ...string) ([]byte, error) {
+		key := strings.Join(args, " ")
+		calls = append(calls, key)
+		if out, ok := replies[key]; ok {
+			return []byte(out), nil
+		}
+		if strings.HasPrefix(key, "select-") || strings.HasPrefix(key, "switch-client") {
+			return nil, nil
+		}
+		return nil, errors.New("unexpected tmux call: " + key)
 	}
+	return &calls
+}
 
-	if err := focusTmux("work:2.1"); err != nil {
-		t.Fatal(err)
+func TestFocusTmux(t *testing.T) {
+	calls := fakeTmux(t, map[string]string{
+		"display-message -p -t work:2.1 #{pane_id}":    "%7\r\n",
+		"list-clients -F #{client_tty}\t#{client_pid}": "/dev/pts/1\t32280\r\n/dev/pts/2\t4411\r\n",
+	})
+	pid, err := focusTmux(context.Background(), "work:2.1", "%7")
+	if err != nil || pid != 32280 {
+		t.Fatalf("focusTmux = %d, %v", pid, err)
 	}
-	want := []string{"switch-client -t work:2.1", "select-window -t work:2", "select-pane -t work:2.1"}
-	if strings.Join(calls, "|") != strings.Join(want, "|") {
-		t.Errorf("calls = %q, want %q", calls, want)
-	}
-
-	calls = nil
-	if err := focusTmux("-t evil"); err == nil || len(calls) != 0 {
-		t.Errorf("flag-like target ran %q, err %v", calls, err)
-	}
-	if err := focusTmux(""); err != nil || len(calls) != 0 {
-		t.Errorf("empty target ran %q, err %v", calls, err)
+	want := "display-message -p -t work:2.1 #{pane_id}|list-clients -F #{client_tty}\t#{client_pid}|" +
+		"switch-client -c /dev/pts/1 -t work:2.1|select-window -t work:2|select-pane -t work:2.1"
+	if got := strings.Join(*calls, "|"); got != want {
+		t.Errorf("calls:\n got  %q\n want %q", got, want)
 	}
 }
 
-func TestTmuxClientPID(t *testing.T) {
-	orig := runTmux
-	defer func() { runTmux = orig }()
-	runTmux = func(...string) ([]byte, error) { return []byte("32280\r\n4411\r\n"), nil }
-	if got := tmuxClientPID(); got != 32280 {
-		t.Errorf("tmuxClientPID = %d, want 32280", got)
+func TestFocusTmuxStalePane(t *testing.T) {
+	calls := fakeTmux(t, map[string]string{"display-message -p -t work:2.1 #{pane_id}": "%9\n"})
+	if _, err := focusTmux(context.Background(), "work:2.1", "%7"); err == nil {
+		t.Fatal("reused pane coordinates should be refused")
 	}
-	runTmux = func(...string) ([]byte, error) { return nil, nil }
-	if got := tmuxClientPID(); got != 0 {
-		t.Errorf("no clients: tmuxClientPID = %d, want 0", got)
+	if len(*calls) != 1 {
+		t.Errorf("stale pane ran more than the check: %q", *calls)
+	}
+}
+
+func TestFocusTmuxRejectsUnsafeTargets(t *testing.T) {
+	calls := fakeTmux(t, nil)
+	for _, tc := range [][2]string{
+		{"-t evil:1.0", "%1"}, {"work;kill-server:1.0", "%1"}, {"work:1.0;", "%1"},
+		{"work:1", "%1"}, {"work:1.0", "1"}, {"work:1.0", ""},
+	} {
+		if _, err := focusTmux(context.Background(), tc[0], tc[1]); err == nil {
+			t.Errorf("accepted target %q pane %q", tc[0], tc[1])
+		}
+	}
+	if pid, err := focusTmux(context.Background(), "", ""); pid != 0 || err != nil {
+		t.Errorf("empty target = %d, %v", pid, err)
+	}
+	if len(*calls) != 0 {
+		t.Errorf("unsafe targets ran tmux: %q", *calls)
+	}
+}
+
+func TestCaptureTmux(t *testing.T) {
+	t.Setenv("TMUX", "/tmp/psmux-34756/default,53647,0")
+	t.Setenv("TMUX_PANE", "%26")
+	fakeTmux(t, map[string]string{
+		"list-panes -a -F #{pane_id}\t#{pid}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{window_name}": "%26\t22576\t0\t3\t0\tlogrocket\n%26\t34756\tother-stuff\t2\t0\tnotifications\n",
+	})
+	got := CaptureTmux(context.Background(), FocusContext{Folder: "x"})
+	want := FocusContext{Folder: "x", TmuxTarget: "other-stuff:2.0", TmuxWindow: "notifications", TmuxPane: "%26"}
+	if got != want {
+		t.Errorf("CaptureTmux = %+v, want %+v", got, want)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	calls := fakeTmux(t, nil)
+	if got := CaptureTmux(ctx, FocusContext{Folder: "x"}); got.TmuxTarget != "" || len(*calls) != 0 {
+		t.Errorf("canceled capture = %+v, calls %q", got, *calls)
+	}
+
+	t.Setenv("TMUX", "")
+	if got := CaptureTmux(context.Background(), FocusContext{Folder: "x"}); got != (FocusContext{Folder: "x"}) {
+		t.Errorf("outside tmux changed context: %+v", got)
 	}
 }
