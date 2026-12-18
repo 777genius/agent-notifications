@@ -82,3 +82,85 @@ func TestHasTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestPickTmuxPane(t *testing.T) {
+	listing := "%26\t22576\t0\t3\t0\tlogrocket\r\n%26\t34756\tother-stuff\t2\t0\tnotifications\r\n%7\t100\twork\t1\t2\tpwsh\r\n"
+	psmux := tmuxServerPIDs("/tmp/psmux-34756/default,53647,0")
+	tests := []struct {
+		name, pane     string
+		pids           map[string]bool
+		target, window string
+	}{
+		{"unique pane id", "%7", nil, "work:1.2", "pwsh"},
+		{"psmux server pid breaks tie", "%26", psmux, "other-stuff:2.0", "notifications"},
+		{"tmux server pid field", "%26", tmuxServerPIDs("/tmp/tmux-501/default,22576,0"), "0:3.0", "logrocket"},
+		{"ambiguous without match", "%26", tmuxServerPIDs("/tmp/tmux-501/default,1,0"), "", ""},
+		{"missing pane", "%99", psmux, "", ""},
+	}
+	for _, tt := range tests {
+		target, window := pickTmuxPane(listing, tt.pane, tt.pids)
+		if target != tt.target || window != tt.window {
+			t.Errorf("%s: got (%q, %q), want (%q, %q)", tt.name, target, window, tt.target, tt.window)
+		}
+	}
+}
+
+func TestDecorateTitle(t *testing.T) {
+	if got := DecorateTitle("✅ Completed", FocusContext{Folder: "x"}); got != "✅ Completed" {
+		t.Errorf("outside tmux title changed: %q", got)
+	}
+	got := DecorateTitle("✅ Completed", FocusContext{TmuxTarget: "work:2.1", TmuxWindow: "pwsh"})
+	if got != "✅ Completed · pwsh (work:2)" {
+		t.Errorf("DecorateTitle = %q", got)
+	}
+}
+
+func TestTmuxContextRoundTrip(t *testing.T) {
+	in := FocusContext{TmuxTarget: "work:2.1", TmuxWindow: "my window"}
+	if !in.HasTarget() {
+		t.Fatal("tmux-only context should be a target")
+	}
+	out, err := DecodeURI(in.EncodeURI())
+	if err != nil || out != in {
+		t.Fatalf("round trip = %+v, %v", out, err)
+	}
+}
+
+func TestFocusTmux(t *testing.T) {
+	var calls []string
+	orig := runTmux
+	defer func() { runTmux = orig }()
+	runTmux = func(args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		return nil, nil
+	}
+
+	if err := focusTmux("work:2.1"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"switch-client -t work:2.1", "select-window -t work:2", "select-pane -t work:2.1"}
+	if strings.Join(calls, "|") != strings.Join(want, "|") {
+		t.Errorf("calls = %q, want %q", calls, want)
+	}
+
+	calls = nil
+	if err := focusTmux("-t evil"); err == nil || len(calls) != 0 {
+		t.Errorf("flag-like target ran %q, err %v", calls, err)
+	}
+	if err := focusTmux(""); err != nil || len(calls) != 0 {
+		t.Errorf("empty target ran %q, err %v", calls, err)
+	}
+}
+
+func TestTmuxClientPID(t *testing.T) {
+	orig := runTmux
+	defer func() { runTmux = orig }()
+	runTmux = func(...string) ([]byte, error) { return []byte("32280\r\n4411\r\n"), nil }
+	if got := tmuxClientPID(); got != 32280 {
+		t.Errorf("tmuxClientPID = %d, want 32280", got)
+	}
+	runTmux = func(...string) ([]byte, error) { return nil, nil }
+	if got := tmuxClientPID(); got != 0 {
+		t.Errorf("no clients: tmuxClientPID = %d, want 0", got)
+	}
+}

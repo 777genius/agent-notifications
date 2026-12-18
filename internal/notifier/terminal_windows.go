@@ -71,6 +71,7 @@ func sendWindowsNotification(title, body, appIcon string, cfg *config.Config, cw
 	if ctx, ok := winfocus.CaptureFocusContext(cwd); ok && ctx.HasTarget() {
 		n.ActivationType = "protocol"
 		n.ActivationArguments = ctx.EncodeURI()
+		n.Title = winfocus.DecorateTitle(title, ctx)
 		logging.Debug("Windows toast click-to-focus target: %+v", ctx)
 	} else {
 		logging.Debug("Windows toast: no focus target captured, sending plain toast")
