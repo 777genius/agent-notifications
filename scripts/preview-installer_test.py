@@ -240,6 +240,7 @@ except KeyboardInterrupt:
                 result = subprocess.run([str(commands/'qoder'), *rejected], capture_output=True, timeout=5, env=env)
                 self.assertEqual(result.returncode, 99, result.stderr)
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'real sandbox boundary requires macOS')
     def test_codex_proxy_allows_only_managed_marketplace_listing(self):
         with tempfile.TemporaryDirectory() as directory:
             lab, commands, env = self.proxy_lab(Path(directory))
