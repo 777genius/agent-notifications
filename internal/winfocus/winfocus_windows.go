@@ -50,27 +50,32 @@ type winInfo struct {
 	title string
 }
 
-// parentMap returns a child-PID -> parent-PID table for all running processes.
-func parentMap() map[uint32]uint32 {
+// parentMap returns a child-PID -> parent-PID table for all running processes,
+// plus the set of explorer.exe (Windows shell) PIDs.
+func parentMap() (map[uint32]uint32, map[uint32]bool) {
 	out := map[uint32]uint32{}
+	shell := map[uint32]bool{}
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return out
+		return out, shell
 	}
 	defer windows.CloseHandle(snap)
 
 	var pe windows.ProcessEntry32
 	pe.Size = uint32(unsafe.Sizeof(pe))
 	if err := windows.Process32First(snap, &pe); err != nil {
-		return out
+		return out, shell
 	}
 	for {
 		out[pe.ProcessID] = pe.ParentProcessID
+		if strings.EqualFold(windows.UTF16ToString(pe.ExeFile[:]), "explorer.exe") {
+			shell[pe.ProcessID] = true
+		}
 		if err := windows.Process32Next(snap, &pe); err != nil {
 			break
 		}
 	}
-	return out
+	return out, shell
 }
 
 // enumTopLevelWindows snapshots every visible, owner-less top-level window with
@@ -192,7 +197,7 @@ func captureFocusContext(cwd, warpURL string) (FocusContext, bool) {
 	}
 
 	list := enumTopLevelWindows()
-	parents := parentMap()
+	parents, shell := parentMap()
 
 	// A single process can own several top-level windows — notably the Windows
 	// Terminal "monarch" hosting one window per project. The foreground window
@@ -208,17 +213,13 @@ func captureFocusContext(cwd, warpURL string) (FocusContext, bool) {
 	}
 
 	pid := windows.GetCurrentProcessId()
-	seen := map[uint32]bool{}
-	for i := 0; i < 32 && pid != 0 && !seen[pid]; i++ {
-		seen[pid] = true
-
-		if hwnd := windowForPID(list, pid, folder, fg); hwnd != 0 {
-			ctx.HWND = int64(hwnd)
-			ctx.PID = pid
-			ctx.Title = windowText(hwnd)
-			return ctx, true
-		}
-		pid = parents[pid]
+	if hwnd, owner := ancestorWindow(pid, parents, shell, func(p uint32) uintptr {
+		return windowForPID(list, p, folder, fg)
+	}); hwnd != 0 {
+		ctx.HWND = int64(hwnd)
+		ctx.PID = owner
+		ctx.Title = windowText(hwnd)
+		return ctx, true
 	}
 
 	// No ancestor owns a window (fully detached hook). Still hand back a
