@@ -4,8 +4,8 @@ go 1.26.12
 
 require (
 	github.com/777genius/plugin-kit-ai/cli v0.0.0-20261028163038-6ca8dc291616
-	github.com/777genius/plugin-kit-ai/install/integrationctl v0.1.1-0.20261218145405-bc7537d1d67b
-	github.com/777genius/plugin-kit-ai/install/integrationctl/agentplugins v0.0.0-20261218145405-bc7537d1d67b
+	github.com/777genius/plugin-kit-ai/install/integrationctl v0.1.1-0.20261218053844-f6f8981c519e
+	github.com/777genius/plugin-kit-ai/install/integrationctl/agentplugins v0.0.0-20261218053844-f6f8981c519e
 	github.com/777genius/plugin-kit-ai/sdk v1.3.1-0.20261028163038-6ca8dc291616
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/creack/pty v1.1.24
