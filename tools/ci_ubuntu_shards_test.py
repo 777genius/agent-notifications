@@ -161,11 +161,13 @@ sys.exit(int(os.environ.get('TEST_TEST_EXIT', '0')))
         for name in ['go-tests', 'installer-native']:
             text = job(name)
             self.assertIn('needs: scope', text)
-            self.assertIn("go: ['1.25', '1.26']", text)
+            self.assertIn("go: ['1.26', '1.27']", text)
+            self.assertIn("- {go: '1.26', go-version: '1.26.12'}", text)
+            self.assertIn('go-version: ${{ matrix.go-version }}', text)
             self.assertIn('fail-fast: false', text)
             self.assertNotIn('continue-on-error: true', text.split('      - name: Run install.sh E2E diagnostics')[0])
         self.assertIn('shard: [cmd-setup, cmd-other, packages, cursorevent]', job('go-tests'))
-        self.assertNotIn("matrix.go == '1.26' && 'ubuntu-24.04'", job('installer-native'))
+        self.assertNotIn("matrix.go == '1.27' && 'ubuntu-24.04'", job('installer-native'))
         self.assertIn('vars.CI_LINUX_RUNNER', job('go-tests'))
 
     def test_real_go_partition_keeps_future_tests_examples_fuzz_seeds_and_subtests(self):

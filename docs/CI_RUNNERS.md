@@ -188,7 +188,7 @@ for review also requests full CI. Existing prose eligibility is unchanged.
 **A prose- or Windows-only run deliberately fails `Full macOS CI required` and `Full install
 recovery required`.** It saves intermediate Mac capacity but is not merge evidence.
 Add the `ci:full` PR label before final review/merge and wait for both full gates,
-the Go 1.25/macOS 15 and Go 1.26/macOS 26 jobs, Swift tests, and both recovery cells
+the Go 1.26/macOS 15 and Go 1.27/macOS 26 jobs, Swift tests, and both recovery cells
 on the current PR head. Keep the label while editing to validate subsequent heads.
 Removing it recomputes eligibility; a previous SHA's success cannot qualify a new
 head. Changing the PR base recomputes the comparison. Title/body-only edits create
@@ -206,14 +206,14 @@ Actual provider overlap/barrier and failure propagation were verified in disposa
 TEST workflows [37583868400](https://github.com/777genius/ci-runner-sandbox-20261005/actions/runs/37583868400)
 and [37584064041](https://github.com/777genius/ci-runner-sandbox-20261005/actions/runs/37584064041).
 
-The Go 1.25 cell uses one race-enabled `go test ./...` invocation and omits only
+The minimum Go 1.26 cell uses one race-enabled `go test ./...` invocation and omits only
 six audited portable tests by exact, anchored name: `TestWizardInstallOrUpdateBootstrapE2E`,
 `TestSetupWizardRepairMixedRevisionsKeepsSiblingE2E`,
 `TestSetupWizardTTYMixedRepairPlanShowsPerBindingDigestsE2E`,
 `TestGeminiEventTransportTotalBudget`, `TestWizardTTYAddSecondClientKeepProposesNewDefaults`,
 and `TestWizardTTYKeepBoundMixedCancels`. Every package and test file still compiles;
-unknown/new tests remain enabled. Go 1.26 retains the full suite, including all six.
-The selection follows the native Go 1.25 baseline audit whose Go sources match
+unknown/new tests remain enabled. Go 1.27 retains the full suite, including all six.
+The selection follows the original native Go 1.25 baseline audit whose Go sources match
 main `54c24f71e9b4d3af47a3cd2f0da0574b442089ac`; the six test durations totalled
 33.80 seconds (the command took 29.08 seconds). This is measured overlap, not a
 guaranteed wall-time reduction. Platform-specific/native tests, installer units,

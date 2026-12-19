@@ -14,7 +14,7 @@ If the work belongs to your employer, say so in the PR. Do not include someone e
 
 ## Prerequisites
 
-- **Go 1.25.0+** (CI covers the minimum Go 1.25 and Go 1.26; automatic toolchain switching is disabled)
+- **Go 1.26.12+** (CI covers the minimum Go 1.26.12 and the latest Go 1.27; automatic toolchain switching is disabled)
 - **Make** (for build commands)
 - **Claude** (tested on v2.0.15)
 

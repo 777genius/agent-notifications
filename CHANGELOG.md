@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Building from source now requires Go 1.26.12 or newer, because the updated installer library requires it. CI now tests Go 1.26 and Go 1.27. macOS release binaries are still built with Go 1.26 and still support macOS 12.
+
+### Fixed
+- Installer: Codex verification and removal now list only the plugin's own marketplace (`codex plugin list --marketplace`). An unfiltered list also queried unrelated remote marketplaces and could hang for over 60 seconds on signed-in profiles ([universal-agent-plugins#1212](https://github.com/777genius/universal-agent-plugins/pull/1212)).
+- Installer: a disabled `@skills-dir` copy with an empty install path and a single name-conflict error for a different plugin no longer blocks installing the Claude Code plugin ([universal-agent-plugins#1212](https://github.com/777genius/universal-agent-plugins/pull/1212)).
+
 ## [1.51.7] - 2026-12-18
 
 ### Added
