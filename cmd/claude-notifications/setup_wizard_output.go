@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/777genius/agent-notifications/internal/agentnotify/setupwizard"
@@ -155,7 +156,11 @@ func writeSetupWizardSummary(out io.Writer, result setupwizard.Result) (writeErr
 	if result.Action != "inspect" && result.Action != "uninstall" {
 		for _, target := range result.Targets {
 			if target.Client == "codex" && target.Unit == "hooks" && (target.Outcome == "completed" || target.Outcome == "installed") {
-				_, _ = fmt.Fprintln(out, "  In Codex, run /hooks, review the entries and trust them.")
+				if slices.Contains(target.Warnings, setupwizard.CodexTrustManualWarning) {
+					_, _ = fmt.Fprintln(out, "  In Codex, run /hooks, review the entries and trust them.")
+				} else {
+					_, _ = fmt.Fprintln(out, "  Codex hooks are trusted automatically; no /hooks review is needed.")
+				}
 				break
 			}
 		}
