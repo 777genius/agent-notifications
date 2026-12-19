@@ -65,3 +65,20 @@ func DecodeURI(uri string) (FocusContext, error) {
 	}
 	return c, nil
 }
+
+// ancestorWindow walks up from pid to the nearest ancestor that owns a window
+// and returns that window and its PID. The walk stops at a shell process
+// (explorer.exe): with Windows Terminal as the default terminal, a console
+// started from Explorer is hosted by a terminal that is not an ancestor, and
+// Explorer's own windows (the "Program Manager" desktop) are never the target.
+func ancestorWindow(pid uint32, parents map[uint32]uint32, shell map[uint32]bool, windowFor func(uint32) uintptr) (uintptr, uint32) {
+	seen := map[uint32]bool{}
+	for i := 0; i < 32 && pid != 0 && !seen[pid] && !shell[pid]; i++ {
+		seen[pid] = true
+		if hwnd := windowFor(pid); hwnd != 0 {
+			return hwnd, pid
+		}
+		pid = parents[pid]
+	}
+	return 0, 0
+}
