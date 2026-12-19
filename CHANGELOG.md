@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.51.9] - 2026-12-20
+
+### Changed
+- Codex: setup now marks the hooks it registers as trusted by asking Codex itself, so the one-time `/hooks` review is no longer needed. Only this plugin's own hooks are trusted and the result is verified after writing. If Codex does not support it, the manual `/hooks` step is shown as before.
+
 ## [1.51.8] - 2026-12-19
 
 ### Changed
