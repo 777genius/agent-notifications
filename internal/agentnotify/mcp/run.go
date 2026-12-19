@@ -118,6 +118,13 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 			return toolResult(rejected("invalid_arguments")), nil
 		}
 		orig, reason := requestOrigin(o.AdapterKind, req.Params.Meta)
+		if p.Navigation == "" {
+			p.Navigation = notification.Required
+			// This client never supplies a session, so the default could never succeed.
+			if reason == "session_unavailable" {
+				p.Navigation = notification.None
+			}
+		}
 		if reason != "available" && p.Navigation != notification.None {
 			return toolResult(rejected(reason)), nil
 		}
@@ -281,20 +288,17 @@ func decodePayload(raw []byte) (agentnotify.Payload, bool) {
 	if json.Unmarshal(raw, &p) != nil {
 		return p, false
 	}
-	if p.Navigation == "" {
-		if _, exists := fields["navigation"]; exists {
-			return p, false
-		}
-		p.Navigation = notification.Required
+	if _, exists := fields["navigation"]; exists && p.Navigation == "" {
+		return p, false
 	}
 	if p.Category != "info" && p.Category != "attention" && p.Category != "progress" {
 		return p, false
 	}
-	if p.Navigation != notification.Required && p.Navigation != notification.BestEffort && p.Navigation != notification.None {
+	if p.Navigation != "" && p.Navigation != notification.Required && p.Navigation != notification.BestEffort && p.Navigation != notification.None {
 		return p, false
 	}
 	return p, true
 }
 func notifySchema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title", "body", "category"}, "properties": map[string]any{"title": map[string]any{"type": "string"}, "body": map[string]any{"type": "string"}, "category": map[string]any{"type": "string", "enum": []string{"info", "attention", "progress"}}, "request_id": map[string]any{"type": "string"}, "navigation": map[string]any{"type": "string", "enum": []string{"required", "best_effort", "none"}, "default": "required", "description": "Prefer required for task-related alerts when notification_status.navigation.capability is eligible, including info alerts. Use none (no click target) or best_effort only when returning to the chat is optional; never silently downgrade required."}}}
+	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title", "body", "category"}, "properties": map[string]any{"title": map[string]any{"type": "string"}, "body": map[string]any{"type": "string"}, "category": map[string]any{"type": "string", "enum": []string{"info", "attention", "progress"}}, "request_id": map[string]any{"type": "string"}, "navigation": map[string]any{"type": "string", "enum": []string{"required", "best_effort", "none"}, "default": "required", "description": "When omitted and notification_status.context_reason is session_unavailable, none is used. Prefer required for task-related alerts when notification_status.navigation.capability is eligible, including info alerts. Use none (no click target) or best_effort only when returning to the chat is optional; never silently downgrade required."}}}
 }
