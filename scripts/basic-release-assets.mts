@@ -144,7 +144,7 @@ export class GitHub {
     return execFileSync('gh', args, { maxBuffer: 128 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
   }
   read(endpoint: string): unknown | null {
-    const response = spawnSync('gh', ['api', '--include', `repos/${this.repo}/${endpoint}`], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+    const response = spawnSync('gh', ['api', '--include', `repos/${this.repo}/${endpoint}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     if (response.error) throw response.error;
     const stdout = response.stdout ?? '';
     const status = /^HTTP\/\S+\s+(\d+)/m.exec(stdout)?.[1];
