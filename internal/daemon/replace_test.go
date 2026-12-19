@@ -50,6 +50,18 @@ func sendReplaceable(t *testing.T, s *Server, key string, noFocus bool) uint32 {
 	return resp.NotificationID
 }
 
+func TestNotificationAppName(t *testing.T) {
+	if got := notificationAppName("session-a"); got != notificationAppName("session-a") {
+		t.Fatal("the same session must retain its AppName across replacements")
+	}
+	if notificationAppName("session-a") == notificationAppName("session-b") {
+		t.Fatal("different sessions must not share an AppName")
+	}
+	if notificationAppName("") == notificationAppName("") {
+		t.Fatal("keyless notifications must receive distinct AppNames")
+	}
+}
+
 // A session's next notification replaces its previous one; other sessions
 // and notifications without a session id stay separate.
 func TestReplaceKeyReplacesOnlyTheSameSession(t *testing.T) {
@@ -76,6 +88,12 @@ func TestReplaceKeyReplacesOnlyTheSameSession(t *testing.T) {
 		if sent.ReplacesID != want[i] {
 			t.Errorf("notification %d ReplacesID = %d, want %d", i, sent.ReplacesID, want[i])
 		}
+	}
+	if n.sent[0].AppName != n.sent[2].AppName {
+		t.Error("replacement for the same session changed AppName")
+	}
+	if n.sent[0].AppName == n.sent[1].AppName {
+		t.Error("different sessions used the same AppName")
 	}
 }
 
