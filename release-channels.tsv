@@ -1,7 +1,7 @@
 # agent-notifications-platform-channels-v1
 # os	arch	tag	release_commit	source_commit	source_ref
-darwin	amd64	v1.51.7	5f588a451c4a3ba4be6d1a263e302a00f5b1eaed	5f588a451c4a3ba4be6d1a263e302a00f5b1eaed	release/platform-macos
-darwin	arm64	v1.51.7	5f588a451c4a3ba4be6d1a263e302a00f5b1eaed	5f588a451c4a3ba4be6d1a263e302a00f5b1eaed	release/platform-macos
-linux	amd64	v1.51.7	5f588a451c4a3ba4be6d1a263e302a00f5b1eaed	5f588a451c4a3ba4be6d1a263e302a00f5b1eaed	release/platform-linux-windows
-linux	arm64	v1.51.7	5f588a451c4a3ba4be6d1a263e302a00f5b1eaed	5f588a451c4a3ba4be6d1a263e302a00f5b1eaed	release/platform-linux-windows
-windows	amd64	v1.51.7	5f588a451c4a3ba4be6d1a263e302a00f5b1eaed	5f588a451c4a3ba4be6d1a263e302a00f5b1eaed	release/platform-linux-windows
+darwin	amd64	v1.51.8	14b212d1317500d7313dede0871af7e68e0485d1	14b212d1317500d7313dede0871af7e68e0485d1	release/platform-macos
+darwin	arm64	v1.51.8	14b212d1317500d7313dede0871af7e68e0485d1	14b212d1317500d7313dede0871af7e68e0485d1	release/platform-macos
+linux	amd64	v1.51.8	14b212d1317500d7313dede0871af7e68e0485d1	14b212d1317500d7313dede0871af7e68e0485d1	release/platform-linux-windows
+linux	arm64	v1.51.8	14b212d1317500d7313dede0871af7e68e0485d1	14b212d1317500d7313dede0871af7e68e0485d1	release/platform-linux-windows
+windows	amd64	v1.51.8	14b212d1317500d7313dede0871af7e68e0485d1	14b212d1317500d7313dede0871af7e68e0485d1	release/platform-linux-windows
