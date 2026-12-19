@@ -60,7 +60,7 @@ jobs:
           jq -e '.total_count==(.check_runs|length) and
             (.check_runs | group_by(.name) | map(max_by(.id))) as $latest |
             ([$latest[]|select(.conclusion=="failure" or .conclusion=="cancelled" or .conclusion=="timed_out")]|length)==0 and
-            (["Test on Ubuntu (1.26)","Test on Ubuntu (1.27)","Test on Windows (1.26)","Test on Windows (1.27)","Test on macOS (1.26)","Test on macOS (1.27)","Swift notifier tests","Full macOS CI required","Lint","OpenCode plugin bundle"] |
+            (["Test on Ubuntu (1.25)","Test on Ubuntu (1.26)","Test on Windows (1.25)","Test on Windows (1.26)","Test on macOS (1.25)","Test on macOS (1.26)","Swift notifier tests","Full macOS CI required","Lint","OpenCode plugin bundle"] |
              all(. as $name | any($latest[]; .name==$name and .status=="completed" and .conclusion=="success")))' "$RUNNER_TEMP/checks.json"
       - uses: actions/checkout@v7
         with: {ref: '${{ inputs.candidate_sha }}', persist-credentials: false}
@@ -342,7 +342,7 @@ jobs:
       - uses: actions/checkout@v7
         with: {ref: '${{ github.sha }}', path: operator, persist-credentials: false}
       - uses: actions/setup-go@v7
-        with: {go-version: '${{ matrix.platform == ''darwin'' && ''1.26.12'' || ''1.27.1'' }}', cache: false}
+        with: {go-version: '${{ matrix.platform == ''darwin'' && (matrix.arch == ''amd64'' && ''1.26.7'' || ''1.26.8'') || ''1.27.1'' }}', cache: false}
       - uses: actions/setup-node@v6
         with: {node-version: '24.21.0', package-manager-cache: false}
       - uses: actions/setup-python@v7
@@ -491,7 +491,7 @@ jobs:
       - name: Set up Go for artifact identity and private Windows roots
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.platform == 'darwin' && '1.26.12' || '1.27.1' }}
+          go-version: ${{ matrix.platform == 'darwin' && '1.26' || '1.27.1' }}
 
       - name: Set up Python
         uses: actions/setup-python@v7

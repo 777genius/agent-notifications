@@ -69,6 +69,7 @@ class WindowsShards(unittest.TestCase):
             self.assertIn('runs-on: windows-latest', text)
             self.assertIn("go: ['1.26', '1.27']", text)
             self.assertIn("- {go: '1.26', go-version: '1.26.12'}", text)
+            self.assertIn("- {go: '1.27', go-version: '1.27'}", text)
             self.assertIn('go-version: ${{ matrix.go-version }}', text)
             self.assertIn('fail-fast: false', text)
             self.assertIn('timeout-minutes: 45', text)

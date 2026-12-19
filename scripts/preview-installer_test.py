@@ -240,6 +240,21 @@ except KeyboardInterrupt:
                 result = subprocess.run([str(commands/'qoder'), *rejected], capture_output=True, timeout=5, env=env)
                 self.assertEqual(result.returncode, 99, result.stderr)
 
+    def test_codex_proxy_allows_only_managed_marketplace_listing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lab, commands, env = self.proxy_lab(Path(directory))
+            fixture = lab/'installed-codex'
+            fixture.write_text('#!'+sys.executable+' -I\nprint("{}")\n')
+            fixture.chmod(0o700)
+            preview.cli_proxies(commands, lab, {'codex': str(fixture)}, env, 'a'*40)
+            for args in (['plugin', 'list', '--json'], ['plugin', 'list', '--marketplace', 'agentplugins-0123456789ab', '--json']):
+                accepted = subprocess.run([str(commands/'codex'), *args], capture_output=True, timeout=5, env=env)
+                self.assertEqual(accepted.returncode, 0, accepted.stderr)
+            for marketplace in ('openai-curated', 'agentplugins-0123456789AB', 'agentplugins-0123456789abc', '../agentplugins-0123456789ab'):
+                result = subprocess.run([str(commands/'codex'), 'plugin', 'list', '--marketplace', marketplace, '--json'],
+                                        capture_output=True, timeout=5, env=env)
+                self.assertEqual(result.returncode, 99, result.stderr)
+
     def test_rejected_proxy_command_uses_private_diagnostics_before_invocation(self):
         # Rejections must be durable even when diagnostics is outside the TEST
         # profile, and unsafe receipt leaves must never invoke the real command.
