@@ -57,7 +57,10 @@ func immutableObservation(value any) (string, error) {
 }
 
 func (p *cursorProof) record(ctx context.Context, b portable.Binding) (cursorRecord, error) {
+	sp := newDiagSpan("record")
 	view, err := p.engine.Inspect(ctx)
+	sp.step("engine.Inspect")
+	defer sp.step("statev2.Load+checks")
 	if err != nil || view.StateRoot != p.cfg.StateRoot || view.Recovery.Required ||
 		len(view.Recovery.Journals) != 0 || len(view.Recovery.Receipts) != 0 || len(view.Recovery.NativeIntents) != 0 {
 		return cursorRecord{}, ErrDenied
@@ -180,13 +183,16 @@ func rawDigest(body []byte) string { return fmt.Sprintf("%x", sha256.Sum256(body
 
 func (p *cursorProof) verify(ctx context.Context, b portable.Binding, r cursorRecord) error {
 	c := r.Binding
+	sp := newDiagSpan("verify")
 	if err := p.engine.VerifyProfileAuthority(ctx, b.InstallationID, b.BindingID); err != nil {
 		return err
 	}
+	sp.step("engine.VerifyProfileAuthority")
 	// Revalidate this original value as well as the engine's current record.
 	if err := p.adapter.RevalidateProfileAuthority(ctx, domain.ClientCursor, *c.ProfileAuthority); err != nil {
 		return err
 	}
+	sp.step("adapter.RevalidateProfileAuthority")
 	if err := p.adapter.ValidateBindingProfile(b.ScopeRoot, c); err != nil {
 		return err
 	}
@@ -198,6 +204,7 @@ func (p *cursorProof) verify(ctx context.Context, b portable.Binding, r cursorRe
 	if err != nil || finding != clients.RegistryExpected {
 		return ErrDenied
 	}
+	sp.step("validateProfile+InspectNativeRegistry")
 	f, _ := c.SelectedDelivery.CursorFacts()
 	stager := providers.Stager{Registry: p.cfg.Registry, Paths: pathpolicy.Policy{}, SnapshotBuilder: packagesnapshot.Builder{TempRoot: p.cfg.TempRoot}}
 	// Installation sealed canonical bytes and the complete selected revision.
@@ -206,9 +213,12 @@ func (p *cursorProof) verify(ctx context.Context, b portable.Binding, r cursorRe
 	if err := stager.Verify(ctx, c.TargetLocator, f.ProjectionDigest); err != nil {
 		return err
 	}
+	sp.step("stager.Verify")
 	if err := (providers.PluginDataManager{Base: p.cfg.PluginDataBase}).ValidateData(ctx, r.Data); err != nil {
 		return err
 	}
+	sp.step("ValidateData")
+	defer sp.step("verifyCursorProjection")
 	return verifyCursorProjection(b, r)
 }
 
@@ -262,10 +272,12 @@ func (p *cursorProof) CheckLocal(ctx context.Context, b portable.Binding, s inst
 		b.CheckSnapshot(s) != nil || s.Recovery || s.Ledger.PendingMutation != nil {
 		return PhysicalProof{}, ErrDenied
 	}
+	sp := newDiagSpan("CheckLocal")
 	present, err := portable.ExactLocator(b)
 	if err != nil || !present {
 		return PhysicalProof{}, ErrDenied
 	}
+	sp.step("ExactLocator")
 	primary, err := portable.ResolvePrimaryExecutable(s.Ledger, b.Primary)
 	if err != nil || primary != p.fixed.Executable || "sha256:"+s.Ledger.Files[primary].SHA256 != p.fixed.ExecutableDigest {
 		return PhysicalProof{}, ErrDenied
@@ -278,10 +290,12 @@ func (p *cursorProof) CheckLocal(ctx context.Context, b portable.Binding, s inst
 		}
 		helperDigest = n.SHA256
 	}
+	sp.step("primary")
 	r, err := p.record(ctx, b)
 	if err != nil {
 		return PhysicalProof{}, err
 	}
+	sp.step("record#1")
 	initial, err := immutableObservation(struct {
 		Record                                                                     cursorRecord
 		StateRoot, StateFile, OperationsDir, PluginDataBase, ManagedRoot, TempRoot string
@@ -294,9 +308,11 @@ func (p *cursorProof) CheckLocal(ctx context.Context, b portable.Binding, s inst
 	if err != nil {
 		return PhysicalProof{}, err
 	}
+	sp.step("readCursorConfig#1")
 	if err := p.verify(ctx, b, r); err != nil {
 		return PhysicalProof{}, err
 	}
+	sp.step("verify")
 	// Observe the same selected packages/receipt again; never recapture token.
 	after, err := p.record(ctx, b)
 	if err != nil {
@@ -305,9 +321,11 @@ func (p *cursorProof) CheckLocal(ctx context.Context, b portable.Binding, s inst
 	if !reflect.DeepEqual(after, r) {
 		return PhysicalProof{}, ErrDenied
 	}
+	sp.step("record#2")
 	if err := p.adapter.RevalidateProfileAuthority(ctx, domain.ClientCursor, *r.Binding.ProfileAuthority); err != nil {
 		return PhysicalProof{}, err
 	}
+	sp.step("RevalidateProfileAuthority#2")
 	present, err = portable.ExactLocator(b)
 	if err != nil || !present {
 		return PhysicalProof{}, ErrDenied
@@ -320,6 +338,8 @@ func (p *cursorProof) CheckLocal(ctx context.Context, b portable.Binding, s inst
 	if err != nil || configAfter != cfgIdentity || ctx.Err() != nil {
 		return PhysicalProof{}, ErrDenied
 	}
+	sp.step("locator+primary+readCursorConfig#2")
+	defer sp.step("ReadInstalledSnapshot")
 	current, err := installruntime.ReadInstalledSnapshot(b.ControlRoot)
 	if err != nil || current.Ledger.Generation != s.Ledger.Generation || b.CheckSnapshot(current) != nil || current.Ledger.PendingMutation != nil {
 		return PhysicalProof{}, ErrDenied

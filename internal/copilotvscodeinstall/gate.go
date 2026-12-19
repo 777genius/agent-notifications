@@ -157,7 +157,10 @@ func (g Gate) ConsumerBindingFromSnapshot(ctx context.Context, s installruntime.
 	return b, nil
 }
 func (g Gate) Channels(ctx context.Context, b copilotvscodeevent.Binding) copilotvscodeevent.Channels {
+	sp := newDiagSpan("Channels")
 	s, err := installruntime.ReadPolicySnapshot(ctx, g.Binding.ControlRoot)
+	sp.step("ReadPolicySnapshot")
+	defer sp.step("qualify")
 	if err != nil {
 		return copilotvscodeevent.Channels{}
 	}
@@ -179,7 +182,9 @@ func (g Gate) acquire(ctx context.Context, b copilotvscodeevent.Binding, channel
 	if err != nil {
 		return nil, err
 	}
+	sp := newDiagSpan("acquire")
 	current, release, err := installruntime.AcquirePolicyLease(ctx, g.Binding.ControlRoot, s)
+	sp.step("AcquirePolicyLease")
 	if err != nil {
 		return nil, err
 	}
@@ -228,14 +233,18 @@ func (l *authorityLease) Complete(ctx context.Context) error      { return l.che
 // Only Cursor acquisition establishes its baseline from this fresh check.
 // Handoff/completion always compare; an absent baseline never resets itself.
 func (l *authorityLease) check(ctx context.Context, initial bool) error {
+	sp := newDiagSpan("lease.check")
 	preimage, err := installruntime.Fingerprint(filepath.Join(l.gate.Binding.ControlRoot, "agent-notifications.json"))
 	if err != nil || preimage != l.expected.Preimage {
 		return ErrDenied
 	}
+	sp.step("Fingerprint")
 	current, err := installruntime.ReadInstalledSnapshot(l.gate.Binding.ControlRoot)
 	if err != nil || !reflect.DeepEqual(current, l.expected.Installation) {
 		return ErrDenied
 	}
+	sp.step("ReadInstalledSnapshot")
+	defer sp.step("qualify")
 	consent, proof, err := l.gate.qualify(ctx, l.expected, l.binding)
 	if err != nil {
 		return err

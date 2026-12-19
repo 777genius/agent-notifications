@@ -50,6 +50,7 @@ func runCursorEvent(argv []string, input io.ReadCloser, output io.Writer) (code 
 	defer cancel()
 	diag := newDiagLog(clock, deadline)
 	defer diag.flush()
+	copilotvscodeinstall.DiagMark = diag.mark
 	diag.mark("admitted")
 	selector, ok := parseCursorEventArgs(argv)
 	if !ok {
