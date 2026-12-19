@@ -48,6 +48,9 @@ func runCursorEvent(argv []string, input io.ReadCloser, output io.Writer) (code 
 		return 0
 	}
 	defer cancel()
+	diag := newDiagLog(clock, deadline)
+	defer diag.flush()
+	diag.mark("admitted")
 	selector, ok := parseCursorEventArgs(argv)
 	if !ok {
 		return 0
@@ -63,8 +66,10 @@ func runCursorEvent(argv []string, input io.ReadCloser, output io.Writer) (code 
 	if !ok || len(payload) > cursorsource.MaxPayloadBytes {
 		return 0
 	}
+	diag.mark("payload read")
 	facts, err := cursorsource.Decode(ctx, cursorsource.Selector, payload)
 	if err != nil {
+		diag.mark("decode err %v", err)
 		return 0
 	}
 	b, err := portable.ReadCursorBinding(selector)
@@ -73,8 +78,10 @@ func runCursorEvent(argv []string, input io.ReadCloser, output io.Writer) (code 
 	}
 	snapshot, err := installruntime.ReadInstalledSnapshot(b.ControlRoot)
 	if err != nil || b.CheckSnapshot(snapshot) != nil {
+		diag.mark("snapshot err %v", err)
 		return 0
 	}
+	diag.mark("snapshot")
 	// Snapshot scratch is disposable, private and explicitly supplied to the
 	// public verifier. It is never a profile/source authority or retained asset.
 	temp, err := os.MkdirTemp("", "agent-notifications-cursor-snapshot-")
@@ -88,27 +95,39 @@ func runCursorEvent(argv []string, input io.ReadCloser, output io.Writer) (code 
 	}
 	cfg, fixed, err := cursorInstalledInputs(ctx, b, snapshot, temp)
 	if err != nil {
+		diag.mark("inputs err %v", err)
 		return 0
 	}
+	diag.mark("inputs")
 	gate, err := copilotvscodeinstall.NewCursorGate(b, cfg, fixed)
 	if err != nil {
+		diag.mark("gate err %v", err)
 		return 0
 	}
+	diag.mark("gate")
 	binding, effective, err := gate.ConsumerBindingAndConfig(ctx)
 	if err != nil {
+		diag.mark("bindingAndConfig err %v", err)
 		return 0
 	}
+	diag.mark("bindingAndConfig")
 	origin := notifier.CaptureLocalTerminal(ctx, effective, config.AgentCursor, b.ControlRoot, binding.InstallationID, binding.Generation)
-	consumer := cursorevent.Consumer{Binding: binding, Gate: gate, Config: effective, Clock: clock, TerminalClick: origin,
+	diag.mark("terminal origin")
+	backend := newCursorDesktopPort(b, fixed.Executable)
+	if backend != nil {
+		backend = diagPort{name: "desktop.toast", inner: backend, log: diag}
+	}
+	consumer := cursorevent.Consumer{Binding: binding, Gate: diagGate{inner: gate, log: diag}, Config: effective, Clock: clock, TerminalClick: origin,
 		Cache:   &observation.RecentCache{Root: b.DataRoot, Clock: clock},
-		Desktop: copilotvscodeinstall.NewCursorDesktop(gate, binding, newCursorDesktopPort(b, fixed.Executable)),
-		SendWebhook: copilotvscodeinstall.NewCursorWebhookSender(gate, binding, func(ctx context.Context, cfg *config.Config, message webhook.SendContext) error {
+		Desktop: diagPort{name: "desktop.leased", inner: copilotvscodeinstall.NewCursorDesktop(gate, binding, backend), log: diag},
+		SendWebhook: diagSender("webhook.leased", copilotvscodeinstall.NewCursorWebhookSender(gate, binding, diagSender("webhook.http", func(ctx context.Context, cfg *config.Config, message webhook.SendContext) error {
 			sender := webhook.NewWithContext(ctx, cfg)
 			defer func() { _ = sender.Shutdown(50 * time.Millisecond) }()
 			return sender.SendWithContext(message)
-		}),
+		}, diag)), diag),
 	}
-	_ = consumer.Consume(ctx, facts, deadline)
+	receipt := consumer.Consume(ctx, facts, deadline)
+	diag.mark("receipt %+v", receipt)
 	return 0
 }
 
