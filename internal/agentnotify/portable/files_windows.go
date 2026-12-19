@@ -45,13 +45,15 @@ func readPrivate(parent, name string) ([]byte, error) {
 	return data, nil
 }
 
+// Like the Unix open check, bound only the primary's location and file kind.
+// Content identity is compared separately against the ledger fingerprint, so
+// hashing the whole executable here would only double that cost.
 func checkPrimary(path string) error {
 	resolved, err := installruntime.PhysicalPath(path)
 	if err != nil {
 		return ErrInvalid
 	}
-	id, err := installruntime.Fingerprint(resolved)
-	if err != nil || !id.Exists || id.Link != "" {
+	if installruntime.ConfinedRegularFile(resolved) != nil {
 		return ErrInvalid
 	}
 	return nil

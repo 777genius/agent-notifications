@@ -127,6 +127,34 @@ func TestWindowsFinalReparsePreservesForeignFile(t *testing.T) {
 	}
 }
 
+// Regression: the primary check fingerprinted the whole executable only to
+// learn its kind, spending the fixed hook budget. The content-free check must
+// keep Fingerprint's bounds, and streamed digests must equal buffered ones.
+func TestWindowsConfinedRegularFileKeepsFingerprintBounds(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "asset")
+	data := []byte("primary")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ConfinedRegularFile(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Fingerprint(path); err != nil || got != identity(data, 0600) {
+		t.Fatalf("streamed fingerprint differs: %+v %v", got, err)
+	}
+	if ConfinedRegularFile(filepath.Join(root, "missing")) == nil || ConfinedRegularFile(root) == nil {
+		t.Fatal("missing file or directory accepted")
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(path, link); err != nil {
+		t.Skipf("symlink privilege unavailable: %v", err)
+	}
+	if ConfinedRegularFile(link) == nil {
+		t.Fatal("reparse point accepted")
+	}
+}
+
 func TestWindowsReplacementKeepsCASInodePinned(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "asset")
 	if err := os.WriteFile(path, []byte("before"), 0600); err != nil {

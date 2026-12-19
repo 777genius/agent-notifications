@@ -1741,8 +1741,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ['1.25', '1.26']
+        go: ['1.26', '1.27']
         shard: [cmd-setup, cmd-other, packages, cursorevent]
+        # Cached 1.26 patches can predate the go.mod minimum (GOTOOLCHAIN=local).
+        include:
+          - {go: '1.26', go-version: '1.26.12'}
+          - {go: '1.27', go-version: '1.27'}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -1752,7 +1756,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go }}
+          go-version: ${{ matrix.go-version }}
 
       - name: Display Go version
         run: go version
@@ -1761,7 +1765,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
 
       - name: Check Linux handoff pure contracts (no native effects)
-        if: matrix.go == '1.26' && matrix.shard == 'packages'
+        if: matrix.go == '1.27' && matrix.shard == 'packages'
         run: |
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-navigation-linux-client-callback.py
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-navigation-linux-native-chain.py
@@ -1796,7 +1800,7 @@ jobs:
           fi
 
       - name: Check Ubuntu shard contracts with isolated fixtures
-        if: matrix.go == '1.26' && matrix.shard == 'packages'
+        if: matrix.go == '1.27' && matrix.shard == 'packages'
         run: python3 -B tools/ci_ubuntu_shards_test.py
 
       - name: Run race tests with atomic coverage
@@ -1818,7 +1822,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ['1.25', '1.26']
+        go: ['1.26', '1.27']
+        # Cached 1.26 patches can predate the go.mod minimum (GOTOOLCHAIN=local).
+        include:
+          - {go: '1.26', go-version: '1.26.12'}
+          - {go: '1.27', go-version: '1.27'}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -1826,7 +1834,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go }}
+          go-version: ${{ matrix.go-version }}
 
       - name: Display Go version
         run: go version
@@ -1848,11 +1856,11 @@ jobs:
 
       - name: Qualify native selector bootstrap E2E (isolated, offline)
         id: selector-e2e
-        if: matrix.go == '1.26'
+        if: matrix.go == '1.27'
         run: bash scripts/selector_e2e.sh "$RUNNER_TEMP/TEST-selector-e2e"
 
       - name: Upload selector bootstrap evidence
-        if: always() && matrix.go == '1.26' && steps.selector-e2e.outcome != 'skipped'
+        if: always() && matrix.go == '1.27' && steps.selector-e2e.outcome != 'skipped'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: selector-e2e-${{ runner.os }}
@@ -1871,7 +1879,7 @@ jobs:
         run: bash bin/installer_runtime_fallback_e2e_test.sh
 
       - name: Qualify interpreter-free artifact lifecycle
-        if: matrix.go == '1.26'
+        if: matrix.go == '1.27'
         run: |
           bash bin/install_no_interpreters_test.sh "$PWD/bin/claude-notifications"
           bash bin/install_no_interpreters_lifecycle_test.sh "$PWD/bin/claude-notifications"
@@ -1895,7 +1903,7 @@ jobs:
         run: bash bin/install_e2e_test.sh
 
       - name: Run install.sh E2E diagnostics (real network)
-        if: matrix.go == '1.26'
+        if: matrix.go == '1.27'
         run: bash bin/install_e2e_test.sh --real-network
         timeout-minutes: 5
         continue-on-error: true
@@ -1914,7 +1922,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.26'
+          go-version: '1.26.12'
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Download dependencies
@@ -2000,7 +2008,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ['1.25', '1.26']
+        go: ['1.26', '1.27']
     steps:
       - name: Require every test shard to succeed
         env:
@@ -2032,7 +2040,7 @@ jobs:
           python3 -B tools/ci_ubuntu_coverage.py
 
       - name: Upload coverage to Codecov
-        if: matrix.go == '1.26'
+        if: matrix.go == '1.27'
         uses: codecov/codecov-action@v7
         with:
           files: ./coverage.txt
@@ -2079,7 +2087,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.26'
+          go-version: '1.26.12'
 
       - name: Verify Go toolchain
         run: go version

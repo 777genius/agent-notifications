@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Building from source now requires Go 1.26.12 or newer, because the updated installer library requires it. CI now tests Go 1.26 and Go 1.27. macOS release binaries are still built with Go 1.26 and still support macOS 12.
+
+### Fixed
+- Installer: when the installer library verifies or removes the Codex plugin, it now lists only the plugin's own marketplace (`codex plugin list --marketplace`). The unfiltered list also queried unrelated remote marketplaces and could hang for over 60 seconds on signed-in profiles. The setup wizard's own uninstall check still uses the unfiltered list ([universal-agent-plugins#1212](https://github.com/777genius/universal-agent-plugins/pull/1212)).
+- Installer: a disabled `@skills-dir` copy with an empty install path and a single name-conflict error for a different plugin no longer blocks installing the Claude Code plugin ([universal-agent-plugins#1212](https://github.com/777genius/universal-agent-plugins/pull/1212)).
+- Windows: a Cursor Stop with both desktop and webhook enabled now delivers the webhook too. Each installed-state check hashed the whole agent-notify executable twice (once only to confirm it is a regular file) and buffered it in memory, so the desktop toast used up the fixed 4-second hook budget before the webhook was sent. The file check no longer reads the content, and fingerprints are streamed as on macOS and Linux.
+
 ## [1.51.7] - 2026-12-18
 
 ### Added

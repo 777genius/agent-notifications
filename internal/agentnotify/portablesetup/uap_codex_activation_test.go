@@ -53,10 +53,13 @@ func (r *codexActivationRunner) Run(_ context.Context, cmd ports.Command) (ports
 	case len(args) == 4 && args[0] == "plugin" && args[1] == "add":
 		r.pluginID = args[2]
 		return ports.CommandResult{Stdout: []byte(`{}`)}, nil
-	case len(args) == 3 && args[0] == "plugin" && args[1] == "list":
+	case len(args) == 5 && args[0] == "plugin" && args[1] == "list" && args[2] == "--marketplace" && args[4] == "--json":
 		name, marketplace, ok := strings.Cut(r.pluginID, "@")
 		if !ok {
 			return ports.CommandResult{}, fmt.Errorf("plugin list ran before plugin add")
+		}
+		if args[3] != marketplace {
+			return ports.CommandResult{}, fmt.Errorf("plugin list escaped the managed marketplace: %v", args)
 		}
 		body, err := json.Marshal(map[string]any{"installed": []map[string]any{{
 			"pluginId": r.pluginID, "name": name, "marketplaceName": marketplace,
@@ -193,9 +196,11 @@ func TestUAPMaterializerActivatesCodexInSelectedProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, marketplace, _ := strings.Cut(runner.pluginID, "@")
+	list := "plugin list --marketplace " + marketplace + " --json"
 	if len(runner.calls) != 5 || !strings.HasPrefix(runner.calls[0], "plugin marketplace add ") ||
-		!strings.HasPrefix(runner.calls[1], "plugin add agent-notify@") || runner.calls[2] != "plugin list --json" ||
-		runner.calls[3] != "plugin list --json" || runner.calls[4] != "app-server" {
+		!strings.HasPrefix(runner.calls[1], "plugin add agent-notify@") || runner.calls[2] != list ||
+		runner.calls[3] != list || runner.calls[4] != "app-server" {
 		t.Fatalf("Codex native registration calls: %v", runner.calls)
 	}
 	state, err := mat.Store.Load()

@@ -1,11 +1,11 @@
 module github.com/777genius/agent-notifications
 
-go 1.25.8
+go 1.26.12
 
 require (
 	github.com/777genius/plugin-kit-ai/cli v0.0.0-20261028163038-6ca8dc291616
-	github.com/777genius/plugin-kit-ai/install/integrationctl v0.1.1-0.20261218053844-f6f8981c519e
-	github.com/777genius/plugin-kit-ai/install/integrationctl/agentplugins v0.0.0-20261218053844-f6f8981c519e
+	github.com/777genius/plugin-kit-ai/install/integrationctl v0.1.1-0.20261218145405-bc7537d1d67b
+	github.com/777genius/plugin-kit-ai/install/integrationctl/agentplugins v0.0.0-20261218145405-bc7537d1d67b
 	github.com/777genius/plugin-kit-ai/sdk v1.3.1-0.20261028163038-6ca8dc291616
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/creack/pty v1.1.24
@@ -20,7 +20,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.7.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/stretchr/testify v1.11.1
-	golang.org/x/sys v0.44.0
+	golang.org/x/sys v0.50.0
 )
 
 require (
@@ -70,11 +70,12 @@ require (
 	github.com/tailscale/hujson v0.0.0-20260302212456-ecc657c15afd // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	golang.org/x/mod v0.40.0 // indirect
+	golang.org/x/mod v0.42.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
-	golang.org/x/sync v0.22.0 // indirect
-	golang.org/x/term v0.34.0 // indirect
-	golang.org/x/text v0.41.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/term v0.48.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

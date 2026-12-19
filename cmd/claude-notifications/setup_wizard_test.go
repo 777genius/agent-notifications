@@ -3694,7 +3694,7 @@ func plantWizardCLIKernelJournal(t *testing.T, ctx context.Context, control, run
 func writeWizardCodexListStub(t *testing.T, dir, listJSON string) string {
 	t.Helper()
 	path := filepath.Join(dir, "codex-stub")
-	script := "#!/bin/sh\ncase \"$*\" in\n  \"plugin list --json\") printf '%s\\n' '" + listJSON + "';;\n  \"plugin remove \"*) echo '{\"ok\":true}';;\n  *) exit 1;;\nesac\n"
+	script := "#!/bin/sh\ncase \"$*\" in\n  \"plugin list --json\"|\"plugin list --marketplace \"*\" --json\") printf '%s\\n' '" + listJSON + "';;\n  \"plugin remove \"*) echo '{\"ok\":true}';;\n  *) exit 1;;\nesac\n"
 	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}

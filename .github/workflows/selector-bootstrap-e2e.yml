@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26'
+          go-version: '1.26.12'
       - name: Qualify native bootstrap in disposable profiles
         run: bash scripts/selector_e2e.sh "$RUNNER_TEMP/TEST-selector-e2e"
       - name: Qualify native owned path aliases

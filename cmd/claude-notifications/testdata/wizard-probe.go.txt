@@ -136,9 +136,14 @@ func codex() {
 		}
 		delete(registry.Marketplaces, args[3])
 		save()
-	case len(args) == 3 && strings.Join(args, " ") == "plugin list --json":
+	case len(args) == 3 && strings.Join(args, " ") == "plugin list --json",
+		len(args) == 5 && strings.Join(args[:3], " ") == "plugin list --marketplace" && args[3] != "" && args[4] == "--json":
+		// --marketplace limits the listing to one marketplace, as the native CLI does.
 		entries := []map[string]any{}
-		for _, entry := range registry.Installed { entries = append(entries, entry) }
+		for _, entry := range registry.Installed {
+			if len(args) == 5 && entry["marketplaceName"] != args[3] { continue }
+			entries = append(entries, entry)
+		}
 		json.NewEncoder(os.Stdout).Encode(map[string]any{"installed": entries})
 	default:
 		os.Exit(99)
