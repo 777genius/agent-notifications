@@ -2,6 +2,7 @@ package installruntime
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -93,16 +94,20 @@ func closeWindowsParents(handles []windows.Handle) {
 		windows.CloseHandle(handles[i])
 	}
 }
+
+// Stream the digest like anchoredFingerprint on Unix. Managed executables are
+// tens of MiB and hook observations fingerprint them repeatedly within a fixed
+// budget, so never buffer the whole file just to hash it.
 func windowsFileIdentity(f *os.File) (Identity, error) {
 	st, err := f.Stat()
 	if err != nil {
 		return Identity{}, err
 	}
-	data, err := io.ReadAll(f)
-	if err != nil {
+	hash := sha256.New()
+	if _, err := io.Copy(hash, f); err != nil {
 		return Identity{}, err
 	}
-	return identity(data, uint32(st.Mode().Perm())), nil
+	return Identity{Exists: true, SHA256: hex.EncodeToString(hash.Sum(nil)), Mode: identityMode(uint32(st.Mode().Perm()))}, nil
 }
 func windowsFingerprintAt(parent windows.Handle, name string) (Identity, error) {
 	f, err := windowsRegularAt(parent, name, false)
@@ -114,6 +119,22 @@ func windowsFingerprintAt(parent windows.Handle, name string) (Identity, error) 
 	}
 	defer f.Close()
 	return windowsFileIdentity(f)
+}
+
+// ConfinedRegularFile applies Fingerprint's pinned-parent, regular non-reparse
+// open without reading content. Callers that need content identity must still
+// compare Fingerprint; this only bounds the file's location and kind.
+func ConfinedRegularFile(path string) error {
+	h, _, err := windowsParents(path, false)
+	defer closeWindowsParents(h)
+	if err != nil {
+		return err
+	}
+	f, err := windowsRegularAt(h[len(h)-1], filepath.Base(path), false)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 func safeFingerprint(path string) (Identity, error) {
 	h, _, err := windowsParents(path, false)
