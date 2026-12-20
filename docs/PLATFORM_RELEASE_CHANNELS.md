@@ -6,10 +6,10 @@ release commit, an immutable source commit, and its platform branch.
 
 | Platform | Qualified version | Source branch |
 | --- | --- | --- |
-| Linux amd64 / arm64, Windows amd64 | 1.51.8 | `release/platform-linux-windows` |
-| macOS amd64 / arm64 | 1.51.8 | `release/platform-macos` |
+| Linux amd64 / arm64, Windows amd64 | 1.51.9 | `release/platform-linux-windows` |
+| macOS amd64 / arm64 | 1.51.9 | `release/platform-macos` |
 
-The five public platform channels and GitHub Latest select **v1.51.8**. The published v1.51.8 asset
+The five public platform channels and GitHub Latest select **v1.51.9**. The published v1.51.9 asset
 set includes Linux, Windows and macOS native/portable packages and the signed,
 notarized macOS helper. Release checks use the owner-approved basic
 five-platform artifact profile and separate macOS E2E. The eleven-cell OpenCode
