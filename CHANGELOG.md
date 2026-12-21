@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Windows: clicking a notification no longer brings up the desktop when the session was started from Explorer (Run dialog, shortcut) and Windows Terminal took it over as the default terminal. The Windows Terminal window is still found only if its title contains the project folder name; otherwise the click does nothing ([#701](https://github.com/777genius/agent-notifications/issues/701)).
+
 ## [1.51.9] - 2026-12-20
 
 ### Changed
