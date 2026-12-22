@@ -254,7 +254,9 @@ func resolveWindow(ctx FocusContext) uintptr {
 
 	if ctx.HWND != 0 {
 		hwnd := uintptr(ctx.HWND)
-		if isWindow(hwnd) && (ctx.PID == 0 || pidForWindow(hwnd) == ctx.PID) {
+		pid := pidForWindow(hwnd)
+		// A toast from an older version may have stored a window of the desktop's process.
+		if isWindow(hwnd) && (ctx.PID == 0 || pid == ctx.PID) && pid != DesktopPID() {
 			return hwnd
 		}
 	}

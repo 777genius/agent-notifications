@@ -106,3 +106,15 @@ func TestCaptureFocusContextIgnoresDesktop(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// A toast shown by an older version may still carry the desktop as its target.
+func TestResolveWindowIgnoresStoredDesktop(t *testing.T) {
+	shell, _, _ := procGetShellWindow.Call()
+	if shell == 0 {
+		t.Skip("this session has no desktop")
+	}
+	ctx := FocusContext{HWND: int64(shell), PID: DesktopPID()}
+	if got := resolveWindow(ctx); got != 0 {
+		t.Fatalf("resolveWindow = %#x, want no window for the desktop %#x", got, shell)
+	}
+}
