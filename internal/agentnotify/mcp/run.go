@@ -105,8 +105,8 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 		}
 	})
 	s.AddTool(&sdk.Tool{Name: "notify", Description: "Send requested alerts or actionable in-progress notifications, including unresolved blockers while waiting. " +
-		"Leave routine task/turn completion to lifecycle hooks, including ordinary 'notify me when done' requests; do not relabel completion as progress/attention. " +
-		"Send completion only if hooks are known disabled/unavailable or the user explicitly requests an additional separate alert. " +
+		"Leave routine task/turn completion to automatic notifications, including ordinary 'notify me when done' requests; do not relabel completion as progress/attention. " +
+		"Outside Codex Desktop, send completion only if hooks are known disabled/unavailable or the user explicitly requests an additional separate alert. " +
 		"Unknown hook state is not absence; notification_status does not report hook state. Do not duplicate a question/approval event covered by a known hook. " +
 		"In Codex Desktop, leave notifications to the app unless the user explicitly requests an additional Agent Notifications alert. " +
 		"Do not relabel a native question or approval prompt as a blocker, milestone, progress or info; only an explicit request for an additional separate alert permits a duplicate. " +

@@ -17,10 +17,10 @@ An absent MCP resources list or a missing shell executable is not evidence that 
 
 ## Decide whether to send
 
-Leave routine task/turn completion to automatic lifecycle hooks. Do not call `notify` merely to say done or summarize the final result just before the final response, or relabel that same completion as `progress` or `attention`.
+Leave routine task/turn completion to automatic notifications: Codex Desktop's own notifications in that app, and lifecycle hooks elsewhere. Do not call `notify` merely to say done or summarize the final result just before the final response, or relabel that same completion as `progress` or `attention`.
 A normal "notify me when done" request does not ask for an extra alert on top of the completion hook.
 
-Send a completion alert only when completion hooks are known disabled or unavailable (for example, an explicit MCP-only installation), or the user explicitly requests an additional separate alert.
+Outside Codex Desktop, send a completion alert only when completion hooks are known disabled or unavailable (for example, an explicit MCP-only installation), or the user explicitly requests an additional separate alert.
 Unknown hook state is not evidence of absence; `notification_status` does not report hook state.
 
 In Codex Desktop, leave notifications to the app unless the user explicitly requests an additional Agent Notifications alert. This includes native questions (`request_user_input`, `request_user_input_async`), approval/permission prompts, and routine milestones. A general instruction to notify when attention is needed does not request an extra plugin alert.
