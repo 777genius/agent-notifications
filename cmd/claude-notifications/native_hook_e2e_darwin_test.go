@@ -154,7 +154,7 @@ func TestCodexDesktopHookLeavesNativeNotificationsToApp(t *testing.T) {
 				"transcript_path": "/tmp/rollout.jsonl", "hook_event_name": event,
 				"last_assistant_message": "Finished in desktop.", "tool_name": "request_user_input",
 				"tool_use_id": "call-" + event,
-				"tool_input": map[string]any{"questions": []any{map[string]any{"question": "Proceed?"}}},
+				"tool_input":  map[string]any{"questions": []any{map[string]any{"question": "Proceed?"}}},
 			}
 			raw, err := json.Marshal(payload)
 			if err != nil {

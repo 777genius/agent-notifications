@@ -75,7 +75,9 @@ When a hook inherits `CODEX_INTERNAL_ORIGINATOR_OVERRIDE=Codex Desktop`, the
 plugin leaves desktop notifications to Codex Desktop; configured webhooks remain
 active. Other origins retain the existing behavior. This is a best-effort
 distinction: a shared app-server can pass its own environment to hooks rather
-than that of the originating client, so the marker may not identify every chat.
+than that of the originating client. A Desktop chat on a server started by the
+CLI may still receive plugin banners; a CLI chat on a Desktop-started server may
+not receive them. The hook cannot reliably distinguish attached clients.
 
 - **Stop** - a turn finishes; the status comes from the final assistant message: short failure
   reports map to the API Error / Session Limit statuses, a trailing question mark maps to
