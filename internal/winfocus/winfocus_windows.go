@@ -289,6 +289,9 @@ func Focus(ctx FocusContext) error {
 // e.g. the terminal hosting a tmux client; folder and hint pick among a
 // process's windows the same way capture does.
 func ancestorWindow(pid uint32, folder string, hint uintptr) uintptr {
+	if pid == 0 {
+		return 0
+	}
 	list, parents := enumTopLevelWindows(), parentMap()
 	for seen := map[uint32]bool{}; pid != 0 && !seen[pid]; pid = parents[pid] {
 		seen[pid] = true

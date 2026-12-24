@@ -27,6 +27,8 @@ var runTmux = func(ctx context.Context, args ...string) ([]byte, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	platform.SetDetachedProcAttr(cmd)
+	// A killed shim can leave a child holding the output pipe open.
+	cmd.WaitDelay = 100 * time.Millisecond
 	return cmd.Output()
 }
 
@@ -34,6 +36,7 @@ var runTmux = func(ctx context.Context, args ...string) ([]byte, error) {
 // flag prefix or command separators is accepted.
 var tmuxTargetRe = regexp.MustCompile(`^[^-;:\r\n][^;:\r\n]*:[0-9]+\.[0-9]+$`)
 var tmuxPaneRe = regexp.MustCompile(`^%[0-9]+$`)
+var tmuxWindowRe = regexp.MustCompile(`^@[0-9]+$`)
 var tmuxServerRe = regexp.MustCompile(`^[0-9]+$`)
 
 // CaptureTmux adds the tmux pane hosting this process to c; outside tmux c is
@@ -102,9 +105,12 @@ func tmuxWindowTarget(target string) string {
 	return target
 }
 
-// focusTmux points the first attached client at target after confirming it is
-// still the captured pane on the captured server, and returns that client's pid
-// for raising its window.
+// focusTmux points a client at the captured pane after confirming it still
+// lives in the captured session and server, and returns that client's pid for
+// raising its window. Selection goes by window and pane id, so a layout change
+// cannot redirect it to another pane. The session qualifies them because psmux
+// repeats ids across sessions, and the window id is needed because psmux 3.4.0
+// ignores select-window for a target without a window part.
 func focusTmux(ctx context.Context, target, pane, server string) (uint32, error) {
 	if target == "" {
 		return 0, nil
@@ -112,21 +118,28 @@ func focusTmux(ctx context.Context, target, pane, server string) (uint32, error)
 	if !tmuxTargetRe.MatchString(target) || !tmuxPaneRe.MatchString(pane) || !tmuxServerRe.MatchString(server) {
 		return 0, fmt.Errorf("winfocus: invalid tmux target %q pane %q server %q", target, pane, server)
 	}
-	out, err := runTmux(ctx, "display-message", "-p", "-t", target, "#{pane_id}\t#{pid}")
-	if err != nil || strings.TrimSpace(string(out)) != pane+"\t"+server {
-		return 0, fmt.Errorf("winfocus: tmux %s is no longer pane %s on server %s", target, pane, server)
+	session, _, _ := strings.Cut(target, ":")
+	out, err := runTmux(ctx, "display-message", "-p", "-t", session+":."+pane, "#{pane_id}\t#{pid}\t#{window_id}")
+	if err != nil {
+		return 0, fmt.Errorf("winfocus: tmux pane %s in session %q: %w", pane, session, err)
 	}
-	tty, pid := tmuxClient(ctx, strings.SplitN(target, ":", 2)[0])
+	window, ok := strings.CutPrefix(strings.TrimSpace(string(out)), pane+"\t"+server+"\t")
+	if !ok || !tmuxWindowRe.MatchString(window) {
+		return 0, fmt.Errorf("winfocus: tmux session %q no longer has pane %s on server %s", session, pane, server)
+	}
+	windowTarget := session + ":" + window
+	paneTarget := windowTarget + "." + pane
+	tty, pid := tmuxClient(ctx, session)
 	if tty != "" {
-		if _, err := runTmux(ctx, "switch-client", "-c", tty, "-t", target); err != nil {
-			return 0, fmt.Errorf("winfocus: tmux switch-client %s: %w", target, err)
+		if _, err := runTmux(ctx, "switch-client", "-c", tty, "-t", paneTarget); err != nil {
+			return 0, fmt.Errorf("winfocus: tmux switch-client %s: %w", paneTarget, err)
 		}
 	}
-	if _, err := runTmux(ctx, "select-window", "-t", tmuxWindowTarget(target)); err != nil {
-		return pid, fmt.Errorf("winfocus: tmux select-window %s: %w", target, err)
+	if _, err := runTmux(ctx, "select-window", "-t", windowTarget); err != nil {
+		return pid, fmt.Errorf("winfocus: tmux select-window %s: %w", windowTarget, err)
 	}
-	if _, err := runTmux(ctx, "select-pane", "-t", target); err != nil {
-		return pid, fmt.Errorf("winfocus: tmux select-pane %s: %w", target, err)
+	if _, err := runTmux(ctx, "select-pane", "-t", paneTarget); err != nil {
+		return pid, fmt.Errorf("winfocus: tmux select-pane %s: %w", paneTarget, err)
 	}
 	return pid, nil
 }
@@ -139,9 +152,10 @@ func tmuxClient(ctx context.Context, session string) (string, uint32) {
 		return "", 0
 	}
 	var chosen []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		f := strings.SplitN(strings.TrimSpace(line), "\t", 3)
-		if len(f) != 3 {
+	for _, line := range strings.Split(string(out), "\n") {
+		// Only the line ending is trimmed: a session name may end in spaces.
+		f := strings.SplitN(strings.TrimRight(line, "\r"), "\t", 3)
+		if len(f) != 3 || f[0] == "" {
 			continue
 		}
 		if chosen == nil || (f[2] == session && chosen[2] != session) {

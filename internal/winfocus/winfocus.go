@@ -25,9 +25,9 @@ type FocusContext struct {
 	Folder  string `json:"f,omitempty"` // project folder name (fallback match)
 	WarpURL string `json:"u,omitempty"` // Warp session deep link ($WARP_FOCUS_URL)
 
-	TmuxTarget string `json:"x,omitempty"` // tmux "session:window.pane" to switch to
+	TmuxTarget string `json:"x,omitempty"` // tmux "session:window.pane" at capture time
 	TmuxWindow string `json:"w,omitempty"` // tmux window name, for the toast title
-	TmuxPane   string `json:"i,omitempty"` // tmux pane id, rechecked before switching
+	TmuxPane   string `json:"i,omitempty"` // tmux pane id to switch to
 	TmuxServer string `json:"s,omitempty"` // tmux server pid, rechecked before switching
 }
 

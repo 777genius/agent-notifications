@@ -151,25 +151,30 @@ func fakeTmux(t *testing.T, replies map[string]string) *[]string {
 	return &calls
 }
 
-func TestFocusTmux(t *testing.T) {
+const (
+	paneQuery   = "display-message -p -t work:.%7 #{pane_id}\t#{pid}\t#{window_id}"
+	clientQuery = "list-clients -F #{client_tty}\t#{client_pid}\t#{client_session}"
+)
+
+func TestFocusTmuxSelectsByID(t *testing.T) {
 	calls := fakeTmux(t, map[string]string{
-		"display-message -p -t work:2.1 #{pane_id}\t#{pid}":               "%7\t100\r\n",
-		"list-clients -F #{client_tty}\t#{client_pid}\t#{client_session}": "/dev/pts/1\t32280\tother\r\n/dev/pts/2\t4411\twork\r\n",
+		paneQuery:   "%7\t100\t@3\r\n",
+		clientQuery: "/dev/pts/1\t32280\tother\r\n/dev/pts/2\t4411\twork\r\n",
 	})
 	pid, err := focusTmux(context.Background(), "work:2.1", "%7", "100")
 	if err != nil || pid != 4411 {
 		t.Fatalf("focusTmux = %d, %v", pid, err)
 	}
-	want := "display-message -p -t work:2.1 #{pane_id}\t#{pid}|list-clients -F #{client_tty}\t#{client_pid}\t#{client_session}|" +
-		"switch-client -c /dev/pts/2 -t work:2.1|select-window -t work:2|select-pane -t work:2.1"
+	want := paneQuery + "|" + clientQuery +
+		"|switch-client -c /dev/pts/2 -t work:@3.%7|select-window -t work:@3|select-pane -t work:@3.%7"
 	if got := strings.Join(*calls, "|"); got != want {
 		t.Errorf("calls:\n got  %q\n want %q", got, want)
 	}
 }
 
 func TestFocusTmuxStalePane(t *testing.T) {
-	for _, reply := range []string{"%9\t100\n", "%7\t200\n"} {
-		calls := fakeTmux(t, map[string]string{"display-message -p -t work:2.1 #{pane_id}\t#{pid}": reply})
+	for _, reply := range []string{"%9\t100\t@3\n", "%7\t200\t@3\n", "%7\t100\t\n", "\n"} {
+		calls := fakeTmux(t, map[string]string{paneQuery: reply})
 		if _, err := focusTmux(context.Background(), "work:2.1", "%7", "100"); err == nil {
 			t.Fatalf("reply %q: reused pane or server should be refused", reply)
 		}
@@ -223,12 +228,15 @@ func TestCaptureTmux(t *testing.T) {
 	}
 }
 
-func TestTmuxClientFallsBackToFirst(t *testing.T) {
+func TestTmuxClient(t *testing.T) {
+	// The first line is a control-mode client, which has no tty.
 	fakeTmux(t, map[string]string{
-		"list-clients -F #{client_tty}\t#{client_pid}\t#{client_session}": "/dev/pts/1\t32280\tother\n/dev/pts/2\t4411\telse\n",
+		clientQuery: "\t9\twork \r\n/dev/pts/1\t32280\twork\r\n/dev/pts/2\t4411\twork \r\n",
 	})
-	if tty, pid := tmuxClient(context.Background(), "work"); tty != "/dev/pts/1" || pid != 32280 {
-		t.Errorf("tmuxClient = %q, %d", tty, pid)
+	for session, want := range map[string]string{"work ": "/dev/pts/2", "work": "/dev/pts/1", "gone": "/dev/pts/1"} {
+		if tty, _ := tmuxClient(context.Background(), session); tty != want {
+			t.Errorf("tmuxClient(%q) = %q, want %q", session, tty, want)
+		}
 	}
 }
 
