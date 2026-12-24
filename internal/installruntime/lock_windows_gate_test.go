@@ -4,6 +4,7 @@ package installruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -82,9 +83,14 @@ func TestWindowsLockRefusesForeignMutationACEWithoutRepair(t *testing.T) {
 			before := lockDirectorySecurity(t, path)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if release, err := Lock(ctx, path); err == nil {
+			release, err := Lock(ctx, path)
+			if err == nil {
 				release()
 				t.Fatal("foreign mutation ACE adopted")
+			}
+			var observed *admissionObservation
+			if !errors.As(err, &observed) || observed.Classification != "foreign_mutation_ace" {
+				t.Fatalf("lock refused for another reason: %v", err)
 			}
 			if !reflect.DeepEqual(before, lockDirectorySecurity(t, path)) {
 				t.Fatal("refused lock DACL was rewritten")

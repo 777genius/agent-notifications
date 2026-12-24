@@ -21,6 +21,10 @@ import (
 // The private-DACL custody exists only for the retained desktop callback. While
 // that callback is not qualified, Windows keeps the pre-callback behaviour so
 // existing installations are not refused over their current lock directory ACL.
+//
+// Before windowscallback.Qualified is turned on, reconcile this check with
+// foreign ACEs that the directory inherits from its parent. Otherwise Lock fails
+// here, before openLock can adopt the lock, and updates break again.
 func ensureLockDirectory(ctx context.Context, path string, mode os.FileMode) (resultErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
