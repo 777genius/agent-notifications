@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Codex Desktop: hooks started by the app no longer show the plugin's own desktop banners, so alerts are not duplicated and clicks stay with the app's native notifications. Configured webhooks still fire, and Codex CLI behavior is unchanged. With a shared app-server the origin is best effort, see [docs/CODEX.md](docs/CODEX.md).
+
 ## [1.51.9] - 2026-12-20
 
 ### Changed
