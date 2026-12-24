@@ -157,18 +157,26 @@ const (
 )
 
 func TestFocusTmuxSelectsByID(t *testing.T) {
-	calls := fakeTmux(t, map[string]string{
-		paneQuery:   "%7\t100\t@3\r\n",
-		clientQuery: "/dev/pts/1\t32280\tother\r\n/dev/pts/2\t4411\twork\r\n",
-	})
-	pid, err := focusTmux(context.Background(), "work:2.1", "%7", "100")
-	if err != nil || pid != 4411 {
-		t.Fatalf("focusTmux = %d, %v", pid, err)
+	const selection = "|select-window -t work:@3|select-pane -t work:@3.%7"
+	tests := []struct {
+		name, clients string
+		pid           uint32
+		want          string
+	}{
+		{"client already in session", "/dev/pts/1\t32280\tother\r\n/dev/pts/2\t4411\twork\r\n", 4411, selection},
+		{"client in another session", "/dev/pts/1\t32280\tother\r\n", 32280,
+			"|switch-client -c /dev/pts/1 -t work:@3.%7" + selection},
 	}
-	want := paneQuery + "|" + clientQuery +
-		"|switch-client -c /dev/pts/2 -t work:@3.%7|select-window -t work:@3|select-pane -t work:@3.%7"
-	if got := strings.Join(*calls, "|"); got != want {
-		t.Errorf("calls:\n got  %q\n want %q", got, want)
+	for _, tt := range tests {
+		calls := fakeTmux(t, map[string]string{paneQuery: "%7\t100\t@3\r\n", clientQuery: tt.clients})
+		pid, err := focusTmux(context.Background(), "work:2.1", "%7", "100")
+		if err != nil || pid != tt.pid {
+			t.Errorf("%s: focusTmux = %d, %v", tt.name, pid, err)
+		}
+		want := paneQuery + "|" + clientQuery + tt.want
+		if got := strings.Join(*calls, "|"); got != want {
+			t.Errorf("%s: calls:\n got  %q\n want %q", tt.name, got, want)
+		}
 	}
 }
 
@@ -234,7 +242,7 @@ func TestTmuxClient(t *testing.T) {
 		clientQuery: "\t9\twork \r\n/dev/pts/1\t32280\twork\r\n/dev/pts/2\t4411\twork \r\n",
 	})
 	for session, want := range map[string]string{"work ": "/dev/pts/2", "work": "/dev/pts/1", "gone": "/dev/pts/1"} {
-		if tty, _ := tmuxClient(context.Background(), session); tty != want {
+		if tty, _, _ := tmuxClient(context.Background(), session); tty != want {
 			t.Errorf("tmuxClient(%q) = %q, want %q", session, tty, want)
 		}
 	}

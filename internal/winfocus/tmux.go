@@ -129,8 +129,10 @@ func focusTmux(ctx context.Context, target, pane, server string) (uint32, error)
 	}
 	windowTarget := session + ":" + window
 	paneTarget := windowTarget + "." + pane
-	tty, pid := tmuxClient(ctx, session)
-	if tty != "" {
+	tty, pid, shown := tmuxClient(ctx, session)
+	// psmux 3.4.0 ignores -c and switches its most recently active client, so
+	// a client that already shows the session is left to the selection below.
+	if tty != "" && !shown {
 		if _, err := runTmux(ctx, "switch-client", "-c", tty, "-t", paneTarget); err != nil {
 			return 0, fmt.Errorf("winfocus: tmux switch-client %s: %w", paneTarget, err)
 		}
@@ -145,11 +147,11 @@ func focusTmux(ctx context.Context, target, pane, server string) (uint32, error)
 }
 
 // tmuxClient returns the tty and pid of the attached client showing session,
-// else of the first attached client, if any.
-func tmuxClient(ctx context.Context, session string) (string, uint32) {
+// else of the first attached client, if any; shown reports which one it is.
+func tmuxClient(ctx context.Context, session string) (tty string, pid uint32, shown bool) {
 	out, err := runTmux(ctx, "list-clients", "-F", "#{client_tty}\t#{client_pid}\t#{client_session}")
 	if err != nil {
-		return "", 0
+		return "", 0, false
 	}
 	var chosen []string
 	for _, line := range strings.Split(string(out), "\n") {
@@ -163,8 +165,8 @@ func tmuxClient(ctx context.Context, session string) (string, uint32) {
 		}
 	}
 	if chosen == nil {
-		return "", 0
+		return "", 0, false
 	}
-	pid, _ := strconv.ParseUint(chosen[1], 10, 32)
-	return chosen[0], uint32(pid)
+	id, _ := strconv.ParseUint(chosen[1], 10, 32)
+	return chosen[0], uint32(id), chosen[2] == session
 }
