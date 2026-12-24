@@ -148,8 +148,9 @@ func openLock(path string, create bool) (*os.File, error) {
 		// A writable claim may adopt foreign mutation grants that were inherited
 		// from an ancestor (for example a sandbox group granted access to the
 		// plugin cache by another tool). Explicit grants on the lock inode itself
-		// are tampering and are never adopted.
-		if !create || !inheritedOnly {
+		// are tampering and are never adopted. Permanent locks are always empty,
+		// so content means the inode is not ours to adopt.
+		if !create || !inheritedOnly || info.FileSizeHigh != 0 || info.FileSizeLow != 0 {
 			f.Close()
 			return nil, err
 		}
@@ -162,7 +163,7 @@ func openLock(path string, create bool) (*os.File, error) {
 			f.Close()
 			return nil, err
 		}
-		if _, _, err := classifyPrivateWindowsHandle(h); err != nil {
+		if err := privateWindowsHandle(h); err != nil {
 			f.Close()
 			return nil, err
 		}
@@ -190,15 +191,17 @@ func privateDirectory(path string) error {
 	return privateWindowsHandle(h)
 }
 
+// Strict view: inherited foreign mutation grants are rejected like explicit ones.
 func privateWindowsHandle(h windows.Handle) error {
-	_, err := inspectPrivateWindowsHandle(h)
+	_, _, err := classifyPrivateWindowsHandle(h)
 	return err
 }
 
 // Validation and canonicality use the same handle-bound security snapshot.
 // inheritedOnly reports that every foreign mutation grant carries the Windows
 // INHERITED_ACE flag, so a writable claim may adopt it by protecting the DACL
-// at the managed lock inode boundary.
+// at the managed lock inode boundary. The flag is not proof of provenance, but
+// adoption only ever removes foreign access.
 func classifyPrivateWindowsHandle(h windows.Handle) (canonical bool, inheritedOnly bool, err error) {
 	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
@@ -253,13 +256,6 @@ func classifyPrivateWindowsHandle(h windows.Handle) (canonical bool, inheritedOn
 	}
 	canonical, err = canonicalPrivateWindowsDescriptor(sd, user.User.Sid)
 	return canonical, false, err
-}
-
-// inspectPrivateWindowsHandle is the strict, read-only view: inherited foreign
-// mutation grants are rejected exactly like explicit ones.
-func inspectPrivateWindowsHandle(h windows.Handle) (bool, error) {
-	canonical, _, err := classifyPrivateWindowsHandle(h)
-	return canonical, err
 }
 
 // Canonical locks retain either the installation policy or the tighter

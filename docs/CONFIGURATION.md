@@ -117,12 +117,13 @@ DeleteChild grant permits replacing its immediate children; disabling inheritanc
 only on the config directory does not secure the whole path. Do not exempt
 `CodexSandboxUsers` or remove sandbox-required grants from the entire profile.
 
-The managed runtime installer applies the same boundary to its own lock inode.
-A foreign mutation grant that was inherited from an ancestor is adopted by
-protecting the lock's DACL (current user, SYSTEM and Administrators only), so an
-upgrade is not refused; a foreign mutation ACE set explicitly on the lock is
-treated as tampering and is still refused. Read-only acquisitions never rewrite
-the inode.
+The managed runtime installer checks its own lock files separately. If an existing
+empty lock only inherited a foreign mutation grant, taking it for writing replaces
+the lock's DACL with one for the current user, SYSTEM and Administrators. A foreign
+mutation grant set explicitly on the lock, a non-empty file, or a foreign owner is
+still refused, and read-only acquisitions never rewrite the DACL. This covers the
+lock file only: the managed control directory is never repaired and is still
+refused while it carries a foreign mutation grant.
 
 For a new installation with no legacy or APPDATA config, the current Windows
 runtime automatically selects a private SID-specific directory in the native
