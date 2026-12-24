@@ -146,7 +146,11 @@ func main() {
 			}
 			delete(state.Marketplaces, args[3])
 		}
-	} else if len(args) == 3 && args[0] == "plugin" && args[1] == "list" && args[2] == "--json" {
+	} else if (len(args) == 3 || len(args) == 5 && args[2] == "--marketplace" && args[3] != "") &&
+		args[0] == "plugin" && args[1] == "list" && args[len(args)-1] == "--json" {
+		// --marketplace limits the listing to one marketplace, as the native CLI does.
+		only := ""
+		if len(args) == 5 { only = args[3] }
 		entries := []any{}
 		keys := make([]string, 0, len(state.Installed))
 		for id := range state.Installed { keys = append(keys, id) }
@@ -155,6 +159,7 @@ func main() {
 			item := state.Installed[id]
 			name, market, ok := strings.Cut(id, "@")
 			if !ok || name != "agent-notify" || market == "" || !filepath.IsAbs(item.Source) || item.Version == "" { fail() }
+			if only != "" && market != only { continue }
 			entries = append(entries, map[string]any{"pluginId":id,"name":name,"marketplaceName":market,
 				"installed":true,"enabled":true,"version":item.Version,"source":map[string]any{"source":"local","path":item.Source}})
 		}

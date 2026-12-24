@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Windows: an existing installer lock file that only inherited a foreign write grant from a parent folder (for example a Codex sandbox group granted `Modify` and `DeleteChild` on `%USERPROFILE%\.claude`) no longer blocks an update. When the installer takes the lock for writing, it now restricts that empty lock file to the current user, SYSTEM and Administrators. Foreign write grants set explicitly on the lock are still refused, as are non-empty files, and read-only checks never change the file. The managed control directory itself is still refused while it carries a foreign write grant ([#709](https://github.com/777genius/agent-notifications/pull/709)).
+
+## [1.51.9] - 2026-12-20
+
+### Changed
+- Installer: Claude Code's `Status: - Not checked (folder not trusted)` MCP health line (printed outside a trusted folder) no longer fails the whole activation as "output is not recognized"; the install completes and the server is reported as not yet connected.
+- Codex: setup now marks the hooks it registers as trusted by asking Codex itself, so the one-time `/hooks` review is no longer needed. Only this plugin's own hooks are trusted and the result is verified after writing. If Codex does not support it, the manual `/hooks` step is shown as before. The installer summary no longer prints the manual `/hooks` hint when the hooks are already trusted.
+
+## [1.51.8] - 2026-12-19
+
+### Changed
+- Building from source now requires Go 1.26.12 or newer, because the updated installer library requires it. CI now tests Go 1.26 and Go 1.27. macOS release binaries are still built with Go 1.26 and still support macOS 12.
+
+### Fixed
+- Installer: when the installer library verifies or removes the Codex plugin, it now lists only the plugin's own marketplace (`codex plugin list --marketplace`). The unfiltered list also queried unrelated remote marketplaces and could hang for over 60 seconds on signed-in profiles. The setup wizard's own uninstall check and the Codex inventory now use the same marketplace filter ([universal-agent-plugins#1212](https://github.com/777genius/universal-agent-plugins/pull/1212)).
+- Installer: a disabled `@skills-dir` copy with an empty install path and a single name-conflict error for a different plugin no longer blocks installing the Claude Code plugin ([universal-agent-plugins#1212](https://github.com/777genius/universal-agent-plugins/pull/1212)).
+- Windows: a Cursor Stop with both desktop and webhook enabled now delivers the webhook too. Each installed-state check hashed the whole agent-notify executable twice (once only to confirm it is a regular file) and buffered it in memory, so the desktop toast used up the fixed 4-second hook budget before the webhook was sent. The file check no longer reads the content, and fingerprints are streamed as on macOS and Linux.
+
+## [1.51.7] - 2026-12-18
+
 ### Added
 - Windows: retained desktop callback generations and the installed cold-callback proof. The route stays disabled (`windowscallback.Qualified` is false) until the installed shipping callback evidence is accepted, so setup refuses the Windows local route and navigation status reports `unsupported_platform`.
 
@@ -15,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows: `--context-file` is now accepted on Windows (it was unsupported before). This applies independently of the callback gate.
 
 ### Fixed
-- Windows: updates no longer fail on a machine where the plugin's control directories inherit a foreign mutation grant (for example a Codex sandbox group granted `Modify` and `DeleteChild` on `%USERPROFILE%\.claude` or `%APPDATA%`). A writable installer claim now adopts inherited-only foreign mutation ACEs by protecting the lock inode's DACL with the current user, SYSTEM and Administrators, so an existing lock left behind by an earlier attempt cannot block the upgrade. Explicit foreign mutation grants on the lock itself are still treated as tampering and refused, and read-only acquisitions still never modify the inode.
+- Installer: Claude Code activation no longer fails with "plugin list output is not recognized" when the plugin list contains an unrelated unloaded `@skills-dir` copy (disabled, empty install path) ([#712](https://github.com/777genius/agent-notifications/pull/712)).
 
 ## [1.51.6] - 2026-12-03
 

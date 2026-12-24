@@ -621,6 +621,8 @@ allowed = args == ['--version']
 if name == 'claude':
     exact = 'claude-notifications-go@claude-notifications-go'
     allowed |= args in [['plugin','list','--json'],['plugin','marketplace','list','--json']]
+    # UAP's MCP health check for the installed plugin server.
+    allowed |= args == ['mcp','get','plugin:agent-notify:agent-notifications']
     allowed |= args in [['plugin',verb,exact] for verb in ('install','update','uninstall')]
     check = args
     if len(check) > 2 and check[0] == '--settings' and local(check[1]): check = check[2:]
@@ -628,6 +630,12 @@ if name == 'claude':
     allowed |= check in [['plugin','marketplace','add',source] for source in sources]
 if name == 'codex':
     allowed |= args == ['plugin','list','--json']
+    # Setup asks Codex itself to trust the hooks it registers (hooks/list + config/batchWrite).
+    allowed |= args == ['app-server']
+    # UAP scopes its read-only listing to the managed marketplace, possibly
+    # before this profile has registered it, so check only the name shape.
+    allowed |= (len(args) == 5 and args[:3] == ['plugin','list','--marketplace'] and args[4] == '--json' and
+                re.fullmatch(r'agentplugins-[0-9a-f]{12}', args[3]) is not None)
     if len(args) == 5 and args[:3] == ['plugin','marketplace','add'] and args[4] == '--json':
         allowed |= marketplace(args[3])
     allowed |= args in [['plugin','marketplace',verb,key,'--json'] for verb in ('update','remove') for key in known]

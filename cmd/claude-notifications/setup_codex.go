@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -123,8 +124,19 @@ func runSetupCodex(args []string) {
 			}
 		}
 	}
-	fmt.Println("Next step: start Codex, run /hooks, review the entries and trust them.")
-	fmt.Println("Codex asks for this once; the registration keeps working across plugin updates.")
+	trustedAuto := false
+	if codexPath, lookErr := exec.LookPath("codex"); lookErr == nil {
+		if abs, absErr := filepath.Abs(codexPath); absErr == nil {
+			_, trustErr := codexsetup.TrustManagedHooks(context.Background(), abs, result.CodexHome, result.InstallDir)
+			trustedAuto = trustErr == nil
+		}
+	}
+	if trustedAuto {
+		fmt.Println("Codex hooks are trusted automatically; no /hooks review is needed.")
+	} else {
+		fmt.Println("Next step: start Codex, run /hooks, review the entries and trust them.")
+		fmt.Println("Codex asks for this once; the registration keeps working across plugin updates.")
+	}
 	fmt.Println("After updating the plugin, rerun setup-codex from the updated bundle to refresh the copy.")
 	if executable, err := os.Executable(); err == nil {
 		fmt.Printf("Setup executable (no PATH entry required): %s\n", executable)

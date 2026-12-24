@@ -75,7 +75,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ['1.25', '1.26']
+        go: ['1.26', '1.27']
+        # Cached 1.26 patches can predate the go.mod minimum (GOTOOLCHAIN=local).
+        include:
+          - {go: '1.26', go-version: '1.26.12'}
+          - {go: '1.27', go-version: '1.27'}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -85,7 +89,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go }}
+          go-version: ${{ matrix.go-version }}
 
       - name: Display Go version
         run: go version
@@ -216,7 +220,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ['1.25', '1.26']
+        go: ['1.26', '1.27']
+        # Cached 1.26 patches can predate the go.mod minimum (GOTOOLCHAIN=local).
+        include:
+          - {go: '1.26', go-version: '1.26.12'}
+          - {go: '1.27', go-version: '1.27'}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -224,7 +232,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go }}
+          go-version: ${{ matrix.go-version }}
 
       - name: Display Go version
         run: go version
@@ -258,7 +266,7 @@ jobs:
           python scripts/release-artifact-e2e.py --binary bin/claude-notifications.exe --version "v$version" --windows-standard-user-runner bin/windows-standard-user-e2e.exe
 
       - name: Prepare qualified configuration test build
-        if: matrix.go == '1.26' && github.event_name == 'pull_request'
+        if: matrix.go == '1.27' && github.event_name == 'pull_request'
         shell: pwsh
         env:
           TEST_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
@@ -274,7 +282,7 @@ jobs:
           [IO.File]::WriteAllText("$PWD/qualified-config-build/BUILD-INFO.txt", $info, [Text.UTF8Encoding]::new($false))
 
       - name: Upload qualified configuration test build
-        if: matrix.go == '1.26' && github.event_name == 'pull_request'
+        if: matrix.go == '1.27' && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: windows-config-test-pr-${{ github.event.pull_request.number }}-go-${{ matrix.go }}
@@ -283,7 +291,7 @@ jobs:
           if-no-files-found: error
 
       - name: Compare cold and warm Windows lock preparation
-        if: matrix.go == '1.26'
+        if: matrix.go == '1.27'
         shell: pwsh
         env:
           LOCK_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -307,7 +315,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compare Windows cache root traversal
-        if: matrix.go == '1.26'
+        if: matrix.go == '1.27'
         run: go test -run '^$' -bench '^BenchmarkWindowsPrivateCacheRoot$' -benchtime=100x -count=3 -benchmem ./internal/installruntime
         shell: bash
 
@@ -331,7 +339,7 @@ jobs:
         shell: bash
 
       - name: Qualify interpreter-free bootstrap in Git Bash
-        if: matrix.go == '1.26'
+        if: matrix.go == '1.27'
         run: bash bin/install_no_interpreters_test.sh "$PWD/bin/claude-notifications.exe"
         shell: bash
 
@@ -360,7 +368,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ['1.25', '1.26']
+        go: ['1.26', '1.27']
     steps:
       - name: Require every Windows shard to succeed
         env:

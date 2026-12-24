@@ -46,7 +46,13 @@ func CodexPluginCLI(env, argv []string) ([]byte, bool, error) {
 		installed = make(map[string]bool)
 	}
 	switch {
-	case len(args) == 3 && args[0] == "plugin" && args[1] == "list" && args[2] == "--json":
+	case (len(args) == 3 || len(args) == 5 && args[2] == "--marketplace" && args[3] != "") &&
+		args[0] == "plugin" && args[1] == "list" && args[len(args)-1] == "--json":
+		// --marketplace limits the listing to one marketplace, as the native CLI does.
+		only := ""
+		if len(args) == 5 {
+			only = args[3]
+		}
 		keys := make([]string, 0, len(installed))
 		for spec, present := range installed {
 			if present {
@@ -59,6 +65,9 @@ func CodexPluginCLI(env, argv []string) ([]byte, bool, error) {
 			name, marketplace, ok := strings.Cut(spec, "@")
 			if !ok || name == "" || marketplace == "" {
 				return nil, true, fmt.Errorf("invalid TEST Codex registry identity")
+			}
+			if only != "" && marketplace != only {
+				continue
 			}
 			entries = append(entries, map[string]any{
 				"pluginId": spec, "name": name, "marketplaceName": marketplace,

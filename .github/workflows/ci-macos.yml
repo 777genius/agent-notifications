@@ -116,9 +116,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - go: '1.25'
-            os: macos-15
+          # go-version: cached 1.26 patches can predate the go.mod minimum.
           - go: '1.26'
+            go-version: '1.26.12'
+            os: macos-15
+          - go: '1.27'
+            go-version: '1.27'
             os: macos-26
 
     steps:
@@ -132,7 +135,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go }}
+          go-version: ${{ matrix.go-version }}
 
       - name: Display Go version
         run: go version
@@ -165,8 +168,8 @@ jobs:
           - name: Run tests
             run: |
               skip_args=()
-              if [ '${{ matrix.go }}' = '1.25' ]; then
-                # Audited portable tests still run in the full Go 1.26 cell.
+              if [ '${{ matrix.go }}' = '1.26' ]; then
+                # Audited portable tests still run in the full Go 1.27 cell.
                 # Exact names leave every unknown/new test enabled; all packages
                 # and test files still compile in this single race-enabled run.
                 skip_args=(-skip '^(TestWizardInstallOrUpdateBootstrapE2E|TestSetupWizardRepairMixedRevisionsKeepsSiblingE2E|TestSetupWizardTTYMixedRepairPlanShowsPerBindingDigestsE2E|TestGeminiEventTransportTotalBudget|TestWizardTTYAddSecondClientKeepProposesNewDefaults|TestWizardTTYKeepBoundMixedCancels)$')
@@ -180,11 +183,11 @@ jobs:
 
       - name: Qualify native selector bootstrap E2E (isolated, offline)
         id: selector-e2e
-        if: matrix.go == '1.26'
+        if: matrix.go == '1.27'
         run: bash scripts/selector_e2e.sh "$RUNNER_TEMP/TEST-selector-e2e"
 
       - name: Upload selector bootstrap evidence
-        if: always() && matrix.go == '1.26' && steps.selector-e2e.outcome != 'skipped'
+        if: always() && matrix.go == '1.27' && steps.selector-e2e.outcome != 'skipped'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: selector-e2e-${{ runner.os }}
@@ -219,7 +222,7 @@ jobs:
             run: bash bin/install_e2e_test.sh
 
       - name: Run install.sh E2E diagnostics (real network)
-        if: matrix.go == '1.26'
+        if: matrix.go == '1.27'
         run: bash bin/install_e2e_test.sh --real-network-only
         timeout-minutes: 5
         continue-on-error: true

@@ -31,7 +31,7 @@ jobs:
           python-version: '3.13'
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.26.9'
+          go-version: '1.26.12'
           cache: false
       - name: Acquire official pinned Windows CLI into TEST-only profile
         shell: pwsh

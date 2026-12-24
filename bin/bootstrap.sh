@@ -1719,6 +1719,19 @@ run_setup_stage() {
     return "$status"
 }
 
+# True when Codex already records trust for this plugin's hooks.json entries, so
+# the manual /hooks review is not needed. Reads only the user config Codex wrote.
+codex_hooks_trusted() {
+    local home=${CODEX_HOME:-$DEFAULT_CODEX_HOME} i=0
+    while [ "$i" -lt "${#CONFIGURE_ARGS[@]}" ]; do
+        if [ "${CONFIGURE_ARGS[$i]}" = "--codex-home" ]; then home=${CONFIGURE_ARGS[$((i + 1))]:-$home}; fi
+        i=$((i + 1))
+    done
+    [ -f "$home/config.toml" ] && [ -f "$home/hooks.json" ] || return 1
+    grep -Fq "hooks.json:stop:0:0\"]" "$home/config.toml" &&
+        grep -Fq "hooks.json:permission_request:0:0\"]" "$home/config.toml"
+}
+
 print_success() {
     local report
     report=$(mktemp "${TMPDIR:-/tmp}/bootstrap-summary-XXXXXX") || return 1
@@ -1732,7 +1745,7 @@ print_success() {
             codex|both)
                 printf '  Codex - installed; restart required.\n'
                 printf '    Agent notification tool: %s.\n' "$CODEX_AGENT_NOTIFY_STATUS"
-                printf '  Run /hooks in Codex, review the entries and trust them.\n' ;;
+                codex_hooks_trusted || printf '  Run /hooks in Codex, review the entries and trust them.\n' ;;
         esac
         print_delivery_note
         if [ "${BOOTSTRAP_VERBOSE:-0}" = 1 ]; then
