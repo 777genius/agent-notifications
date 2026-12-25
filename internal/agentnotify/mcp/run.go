@@ -48,14 +48,14 @@ type Options struct {
 	CloseResources func() error
 }
 
+// Clients that defer tool schemas show only tool names, so the server states
+// when to reach for notify. It must stay consistent with the tool description.
+const serverInstructions = "Use the notify tool during ongoing work to reach a user who may be away: when you are blocked or need their attention, or when a long task passes a meaningful milestone. Use it also for alerts the user asked for. Leave routine completion to lifecycle hooks unless they are known to be off or the user asks for a separate alert, and do not duplicate a native question or approval prompt. Check notification_status before choosing navigation."
+
 // Run owns the supplied I/O. Close must unblock both Read and Write. Caller
 // cancellation (including a signal-derived context), EOF and framing failure
 // cancel all request contexts, join SDK handlers, then close composition resources.
 // Ports must return on cancellation; Go cannot forcibly stop an arbitrary port.
-// Clients that defer tool schemas show only tool names, so the server states
-// when to reach for notify. It must stay consistent with the tool description.
-const serverInstructions = "Use the notify tool during ongoing work to reach a user who may be away: when you are blocked or need their attention, or when a long task passes a meaningful milestone. Do not send routine completion alerts, lifecycle hooks cover them, and do not duplicate a native question or approval prompt. Check notification_status before choosing navigation."
-
 func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 	if ctx == nil || owned == nil || o.Backend == nil || o.Status == nil || o.Clock == nil || (o.AdapterKind != "codex" && o.AdapterKind != "claude") {
 		return errors.New("invalid_options")
