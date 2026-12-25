@@ -23,6 +23,7 @@ var (
 	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
 	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
 	procGetWindow                = user32.NewProc("GetWindow")
+	procGetShellWindow           = user32.NewProc("GetShellWindow")
 	procGetWindowTextW           = user32.NewProc("GetWindowTextW")
 	procGetWindowTextLengthW     = user32.NewProc("GetWindowTextLengthW")
 	procShowWindow               = user32.NewProc("ShowWindow")
@@ -74,11 +75,21 @@ func parentMap() map[uint32]uint32 {
 	return out
 }
 
+// DesktopPID returns the process that owns the desktop (Explorer), or 0 if this
+// session has no desktop.
+func DesktopPID() uint32 {
+	shell, _, _ := procGetShellWindow.Call()
+	return pidForWindow(shell)
+}
+
 // enumTopLevelWindows snapshots every visible, owner-less top-level window with
 // its owning PID and title. EnumWindows only walks top-level windows; the
 // owner-less filter drops tool windows and dialogs, keeping main app windows.
+// The desktop, the taskbar and the folder windows of the same process are never
+// a terminal, so they are dropped too.
 func enumTopLevelWindows() []winInfo {
 	var list []winInfo
+	desktopPID := DesktopPID()
 	cb := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
 		if v, _, _ := procIsWindowVisible.Call(hwnd); v == 0 {
 			return 1 // keep enumerating
@@ -88,6 +99,9 @@ func enumTopLevelWindows() []winInfo {
 		}
 		var pid uint32
 		procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		if pid == desktopPID {
+			return 1
+		}
 		list = append(list, winInfo{hwnd: hwnd, pid: pid, title: windowText(hwnd)})
 		return 1
 	})
@@ -208,9 +222,12 @@ func captureFocusContext(cwd, warpURL string) (FocusContext, bool) {
 		WarpURL: warpURL,
 	}
 
+	// Stop at the desktop's process: it hosts no terminal, and the PID of its own
+	// parent, long gone, may belong to an unrelated app by now.
+	desktopPID := DesktopPID()
 	pid := windows.GetCurrentProcessId()
 	seen := map[uint32]bool{}
-	for i := 0; i < 32 && pid != 0 && !seen[pid]; i++ {
+	for i := 0; i < 32 && pid != 0 && pid != desktopPID && !seen[pid]; i++ {
 		seen[pid] = true
 
 		if hwnd := windowForPID(list, pid, folder, fg); hwnd != 0 {
@@ -238,7 +255,9 @@ func resolveWindow(ctx FocusContext) uintptr {
 
 	if ctx.HWND != 0 {
 		hwnd := uintptr(ctx.HWND)
-		if isWindow(hwnd) && (ctx.PID == 0 || pidForWindow(hwnd) == ctx.PID) {
+		pid := pidForWindow(hwnd)
+		// A toast from an older version may have stored a window of the desktop's process.
+		if isWindow(hwnd) && (ctx.PID == 0 || pid == ctx.PID) && pid != DesktopPID() {
 			return hwnd
 		}
 	}

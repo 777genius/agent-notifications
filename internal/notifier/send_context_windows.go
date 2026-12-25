@@ -9,7 +9,11 @@ import (
 	"github.com/777genius/agent-notifications/internal/winfocus"
 )
 
-var captureLocalWindowsTerminal = winfocus.CaptureContext
+// Seams so tests can drive hasNativeTerminal without real windows.
+var (
+	captureLocalWindowsTerminal = winfocus.CaptureContext
+	desktopPID                  = winfocus.DesktopPID
+)
 
 func (n *Notifier) sendNativeDesktopContext(ctx context.Context, sound, title, body, subtitle, _, cwd, icon string, opts sendOptions) error {
 	if subtitle != "" {
@@ -38,8 +42,13 @@ func hasNativeTerminal(ctx context.Context) bool {
 	if os.Getenv("WT_SESSION") != "" {
 		return true
 	}
-	focus, ok := captureLocalWindowsTerminal(ctx, "")
-	return ok && focus.HWND != 0 && focus.PID != 0
+	if focus, ok := captureLocalWindowsTerminal(ctx, ""); ok && focus.HWND != 0 && focus.PID != 0 {
+		return true
+	}
+	// A session started from Explorer is local even if its terminal is not an
+	// ancestor, as with Windows Terminal as the default terminal.
+	parents, err := processSnapshot()
+	return err == nil && pidFocused(desktopPID(), uint32(os.Getpid()), parents)
 }
 func desktopDNDContext(context.Context) bool { return false }
 func terminalHasFocusContext(ctx context.Context, session, cwd string) bool {
