@@ -410,8 +410,10 @@ func TestSetupCodexE2EConfigureNotifications(t *testing.T) {
 	installDir := filepath.Join(f.home, ".codex", "claude-notifications-go")
 	command := filepath.Join(installDir, "bin", "claude-notifications")
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		if err != nil {
-			t.Fatalf("hooks install should survive agent-notify failure: %v %s", err, out)
+		// The explicitly requested agent-notify stage failed, so the command
+		// reports an incomplete setup while keeping the registered hooks.
+		if err == nil || !strings.Contains(err.Error(), "exit status 1") {
+			t.Fatalf("incomplete setup should exit 1: %v %s", err, out)
 		}
 		if !strings.Contains(out, "Codex notifications registered") {
 			t.Fatal("hooks not registered", out)
