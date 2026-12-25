@@ -10,6 +10,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -150,6 +151,21 @@ def _windows_assert_private(path):
     assert all(rule['type'] == 'Allow' and rule['inherited'] is False
                and rule['mask'] == 0x1f01ff for rule in rules), (str(path), acl)
     return acl
+
+
+def _install_exact_binary(run, binary, home):
+    # The other cases stage an inert sender. Install the exact shipped bytes, so
+    # an executable that the install kernel refuses can never be released.
+    system, suffix = ('windows', '.exe') if os.name == 'nt' else ('linux', '')
+    arch = {'x86_64': 'amd64', 'amd64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64'}[platform.machine().lower()]
+    entry = f'claude-notifications-{system}-{arch}{suffix}'
+    stage, target = home / 'exact-stage', home / 'exact-runtime'
+    stage.mkdir()
+    target.mkdir()
+    shutil.copy2(binary, stage / entry)
+    run('internal-install-runtime', '--stage', str(stage), '--target', str(target),
+        '--entry', entry, '--control-root', str(home / 'exact-control'))
+    assert hashlib.sha256((target / entry).read_bytes()).digest() == hashlib.sha256(binary.read_bytes()).digest()
 
 
 def _windows_configure_first(run, binary, home, bundle, env, automatic_root):
@@ -467,6 +483,10 @@ def main():
                     return result
 
                 assert run('version').stdout.strip() == 'claude-notifications ' + args.version
+                # macOS runtime installs need the signed helper; its own release
+                # qualification covers them.
+                if case == 'fresh' and platform.system() != 'Darwin':
+                    _install_exact_binary(run, binary, home)
                 legacy = home / '.claude' / 'claude-notifications-go' / 'config.json'
                 if case == 'windows-sandbox-configure':
                     _windows_configure_first(run, binary, home, bundle, env, automatic_root)

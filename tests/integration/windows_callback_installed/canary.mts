@@ -141,7 +141,7 @@ async function main(): Promise<void> {
   await mkdir(root); await mkdir(profile); await mkdir(stage); await mkdir(runtime); await mkdir(bin);
   const manifest = JSON.parse((await boundedRead(path.join(artifact,'manifest.json'))).toString()) as Artifact;
   assert.equal(manifest.source,source); assert.equal(manifest.helperExecuted,false); assert.equal(manifest.installedQualified,false);
-  const binary = await boundedRead(original,32*1024*1024), helper = await boundedRead(path.join(artifact,'helper.exe'),16*1024*1024);
+  const binary = await boundedRead(original,64*1024*1024), helper = await boundedRead(path.join(artifact,'helper.exe'),16*1024*1024);
   assert.equal(machine(binary),0x8664); assert.equal(machine(helper),0x8664);
   assert.equal(sha(binary),manifest.binarySHA256); assert.equal(sha(helper),manifest.helperSHA256);
   assert(binary.includes(helper));

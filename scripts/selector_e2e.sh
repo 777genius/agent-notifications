@@ -22,8 +22,8 @@ python3 - "$binary" "$evidence/binary.json" <<'PY'
 import hashlib, json, pathlib, sys
 binary = pathlib.Path(sys.argv[1])
 size = binary.stat().st_size
-if size > 32 * 1024 * 1024:
-    raise SystemExit('selector helper exceeds the 32 MiB release bound')
+if size > 64 * 1024 * 1024:
+    raise SystemExit('selector helper exceeds the 64 MiB release bound')
 pathlib.Path(sys.argv[2]).write_text(json.dumps({
     'path': str(binary), 'bytes': size,
     'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),

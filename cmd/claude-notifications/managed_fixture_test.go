@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/777genius/agent-notifications/internal/managedfile"
 	"github.com/777genius/agent-notifications/internal/testenv"
 	"os"
 	"os/exec"
@@ -80,8 +81,8 @@ func managedFixtureExecutable(t *testing.T) string {
 			return
 		}
 		info, err := os.Stat(managedFixture.executable)
-		if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) || info.Size() <= 0 || info.Size() > 32<<20 {
-			managedFixture.err = fmt.Errorf("TEST executable must be regular, executable and within 32MiB: %v", err)
+		if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) || info.Size() <= 0 || info.Size() > managedfile.MaxBytes {
+			managedFixture.err = fmt.Errorf("TEST executable must be regular, executable and within the managed file limit: %v", err)
 		}
 	})
 	if managedFixture.err != nil {
