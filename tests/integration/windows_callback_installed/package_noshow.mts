@@ -292,8 +292,8 @@ async function collectSelectedTests(): Promise<SelectedTestResult> {
 
 async function actualBinaryFacts(manifest: BinaryFacts, testProof: {embeddedOffset:number}, shippingProof: {embeddedOffset:number}): Promise<void> {
   const helperRaw = await boundedRead(helper,16*1024*1024);
-  const shippingRaw = await boundedRead(shipping,32*1024*1024);
-  const testRaw = await boundedRead(testBinary,32*1024*1024);
+  const shippingRaw = await boundedRead(shipping,64*1024*1024);
+  const testRaw = await boundedRead(testBinary,64*1024*1024);
   assert.equal(sha(helperRaw),manifest.helperSHA256);
   assert.equal(sha(shippingRaw),manifest.shippingBinarySHA256);
   assert.equal(sha(testRaw),manifest.testBinarySHA256);

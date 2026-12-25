@@ -27,7 +27,8 @@ func recoveryTransaction() transaction {
 
 func TestLargeAssetTransactionStaysWithinReadCap(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "transaction.json")
-	payload := bytes.Repeat([]byte("a"), 25<<20)
+	// A single payload may exceed the journal document cap: it lives in a blob.
+	payload := bytes.Repeat([]byte("a"), maxStateDocument+1)
 	tx := recoveryTransaction()
 	tx.Files = []File{{Path: filepath.Join(t.TempDir(), "asset"), Data: payload, Mode: 0600}}
 	if err := writeTransaction(marker, tx); err != nil {
@@ -37,8 +38,8 @@ func TestLargeAssetTransactionStaysWithinReadCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Size() > maxManagedFile {
-		t.Fatalf("journal %d exceeds read cap %d", info.Size(), maxManagedFile)
+	if info.Size() > maxStateDocument {
+		t.Fatalf("journal %d exceeds read cap %d", info.Size(), maxStateDocument)
 	}
 	got, err := readTransactionFile(marker)
 	if err != nil || len(got.Files) != 1 || !bytes.Equal(got.Files[0].Data, payload) {

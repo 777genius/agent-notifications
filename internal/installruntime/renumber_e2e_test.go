@@ -82,12 +82,12 @@ func renumberSandbox(t *testing.T) *renumberEnv {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build sender: %v %s", err, out)
 	}
-	// Stage the release CLI, with the external managed-release 32 MiB contract.
+	// Stage the release CLI, with the external managed-release size contract.
 	info, err := os.Lstat(sender)
 	if err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("owned release fixture is not a regular file: %v", err)
 	}
-	const releaseLimit = 32 << 20
+	const releaseLimit = maxManagedFile
 	t.Logf("owned release fixture %s: bytes=%d limit=%d", sender, info.Size(), releaseLimit)
 	if info.Size() <= 0 || info.Size() > releaseLimit {
 		t.Fatal("release fixture exceeds managed-release size contract")

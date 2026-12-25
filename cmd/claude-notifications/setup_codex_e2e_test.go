@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/777genius/agent-notifications/internal/managedfile"
 	"github.com/777genius/agent-notifications/internal/testenv"
 	"io"
 	"net/http"
@@ -339,8 +340,8 @@ func TestSetupCodexE2EInstalledLaunchersSurviveReplacement(t *testing.T) {
 	binary := buildCLIBinary(t)
 	if info, err := os.Stat(binary); err != nil {
 		t.Fatal(err)
-	} else if info.Size() > 32<<20 {
-		t.Skip("coverage-instrumented test executable exceeds the 32 MiB managed staging cap")
+	} else if info.Size() > managedfile.MaxBytes {
+		t.Skip("coverage-instrumented test executable exceeds the managed staging cap")
 	}
 	f := newSetupE2E(t)
 	platformName := "claude-notifications-" + runtime.GOOS + "-" + runtime.GOARCH
@@ -387,16 +388,21 @@ func TestSetupCodexE2EConfigureNotifications(t *testing.T) {
 	bin := buildCLIBinary(t)
 	if info, err := os.Stat(bin); err != nil {
 		t.Fatal(err)
-	} else if info.Size() > 32<<20 {
-		t.Skip("coverage-instrumented test executable exceeds the 32 MiB managed staging cap")
+	} else if info.Size() > managedfile.MaxBytes {
+		t.Skip("coverage-instrumented test executable exceeds the managed staging cap")
 	}
 	f := newSetupE2E(t)
 	body, err := os.ReadFile(bin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e2eWrite(t, filepath.Join(f.bundle, "bin", "claude-notifications"), body)
-	if err := os.Chmod(filepath.Join(f.bundle, "bin", "claude-notifications"), 0700); err != nil {
+	// Windows launchers are staged only for the platform executable name.
+	executable := "claude-notifications"
+	if runtime.GOOS == "windows" {
+		executable += "-" + runtime.GOOS + "-" + runtime.GOARCH + ".exe"
+	}
+	e2eWrite(t, filepath.Join(f.bundle, "bin", executable), body)
+	if err := os.Chmod(filepath.Join(f.bundle, "bin", executable), 0700); err != nil {
 		t.Fatal(err)
 	}
 	e2eWrite(t, filepath.Join(f.bundle, "config", "config.json"), []byte(`{"notifications":{"desktop":{"enabled":false,"sound":false,"clickToFocus":false}}}`))
@@ -408,25 +414,6 @@ func TestSetupCodexE2EConfigureNotifications(t *testing.T) {
 	out, err := f.run(t, "", bin, "setup-codex", "--plugin-root", source, "--agent-notify", "--navigation", "none", "--allow-unknown-caller", "true", "--allow-caller-asserted", "false")
 	installDir := filepath.Join(f.home, ".codex", "claude-notifications-go")
 	command := filepath.Join(installDir, "bin", "claude-notifications")
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		if err != nil {
-			t.Fatalf("hooks install should survive agent-notify failure: %v %s", err, out)
-		}
-		if !strings.Contains(out, "Codex notifications registered") {
-			t.Fatal("hooks not registered", out)
-		}
-		if !strings.Contains(out, "agent-notify setup failed") {
-			t.Fatal("missing agent-notify warning", out)
-		}
-		hooks := e2eRead(t, filepath.Join(f.home, ".codex", "hooks.json"))
-		if !strings.Contains(string(hooks), "codex-hook-wrapper") {
-			t.Fatal("hooks missing after agent-notify failure")
-		}
-		if strings.Contains(out, "installed_bundle_required") {
-			t.Fatal("configure used the source plugin root", out)
-		}
-		return
-	}
 	if err != nil {
 		t.Fatalf("setup-codex configure: %v %s", err, out)
 	}
@@ -434,6 +421,11 @@ func TestSetupCodexE2EConfigureNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := string(e2eRead(t, filepath.Join(f.home, ".codex", "config.toml")))
+	if runtime.GOOS == "windows" {
+		command += ".bat"
+		// TOML basic strings escape backslashes.
+		raw = strings.ReplaceAll(raw, `\\`, `\`)
+	}
 	if !strings.Contains(raw, command) || strings.Contains(raw, source) {
 		t.Fatalf("configure command is not the committed runtime: %s", raw)
 	}

@@ -1693,8 +1693,8 @@ test_windows_native_hooks_real_exec_launch() {
     fi
     local exe_size
     exe_size=$(wc -c < "$exe_path")
-    if [ "$exe_size" -gt $((32 * 1024 * 1024)) ]; then
-        fail_test "Build real Windows notification binary" "fixture exceeds 32MiB managed cap ($exe_size bytes)"
+    if [ "$exe_size" -gt $((64 * 1024 * 1024)) ]; then
+        fail_test "Build real Windows notification binary" "fixture exceeds 64MiB managed cap ($exe_size bytes)"
         cleanup_test_dir
         return
     fi
