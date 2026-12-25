@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- MCP: the server now tells clients when to use `notify`. Clients that defer tool schemas showed only the tool name, so agents rarely reached for it.
+
 ## [1.51.9] - 2026-12-20
 
 ### Changed

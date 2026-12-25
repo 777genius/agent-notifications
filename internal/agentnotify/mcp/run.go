@@ -52,13 +52,17 @@ type Options struct {
 // cancellation (including a signal-derived context), EOF and framing failure
 // cancel all request contexts, join SDK handlers, then close composition resources.
 // Ports must return on cancellation; Go cannot forcibly stop an arbitrary port.
+// Clients that defer tool schemas show only tool names, so the server states
+// when to reach for notify. It must stay consistent with the tool description.
+const serverInstructions = "Use the notify tool during ongoing work to reach a user who may be away: when you are blocked or need their attention, or when a long task passes a meaningful milestone. Do not send routine completion alerts, lifecycle hooks cover them, and do not duplicate a native question or approval prompt. Check notification_status before choosing navigation."
+
 func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 	if ctx == nil || owned == nil || o.Backend == nil || o.Status == nil || o.Clock == nil || (o.AdapterKind != "codex" && o.AdapterKind != "claude") {
 		return errors.New("invalid_options")
 	}
 	c := newConnection(ctx, owned, o.Clock)
 	defer func() { _ = c.Close(); <-c.writerDone; <-c.watchDone }()
-	s := sdk.NewServer(&sdk.Implementation{Name: "agent-notifications", Version: "phase5"}, &sdk.ServerOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	s := sdk.NewServer(&sdk.Implementation{Name: "agent-notifications", Version: "phase5"}, &sdk.ServerOptions{Instructions: serverInstructions, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	s.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (result sdk.Result, err error) {
 			if method == "initialize" {
