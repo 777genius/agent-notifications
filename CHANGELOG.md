@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- MCP: the server now tells clients when to use `notify`. Clients that defer tool schemas showed only the tool name, so agents rarely reached for it.
 ### Fixed
 - Windows: fixes installs and updates failing with "managed input exceeds size limit" in 1.51.8 and 1.51.9. Those two releases still carry the old limit, so upgrade to the release that contains this fix. The official Windows executable grew past the installer's 32 MiB per-file limit, so the installer refused it and hooks stayed silent. The limit is now 64 MiB and is shared by the Claude, Gemini, OpenCode, Qoder and Linux callback installers. The release check now installs the real Windows and Linux main binaries before they are published. Older installers cannot replace or recover a file above 32 MiB ([#726](https://github.com/777genius/agent-notifications/issues/726)).
 - Windows: an existing installer lock file that only inherited a foreign write grant from a parent folder (for example a Codex sandbox group granted `Modify` and `DeleteChild` on `%USERPROFILE%\.claude`) no longer blocks an update. When the installer takes the lock for writing, it now restricts that empty lock file to the current user, SYSTEM and Administrators. Foreign write grants set explicitly on the lock are still refused, as are non-empty files, and read-only checks never change the file. The managed control directory itself is still refused while it carries a foreign write grant ([#709](https://github.com/777genius/agent-notifications/pull/709)).
