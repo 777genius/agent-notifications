@@ -43,7 +43,7 @@ func writeTransaction(path string, tx transaction) error {
 	if err != nil {
 		return err
 	}
-	if len(data) > maxManagedFile {
+	if len(data) > maxStateDocument {
 		return fmt.Errorf("transaction journal exceeds size limit")
 	}
 	digest := sha256.Sum256(data)
@@ -52,7 +52,7 @@ func writeTransaction(path string, tx transaction) error {
 		return err
 	}
 	envelope = append(envelope, '\n')
-	if len(envelope) > maxManagedFile {
+	if len(envelope) > maxStateDocument {
 		return fmt.Errorf("transaction journal exceeds size limit")
 	}
 	return durable(path, envelope, 0600)
@@ -152,7 +152,7 @@ func decodeTransactionBlobs(data []byte, blobDir string) (transaction, error) {
 	var tx transaction
 	// A valid checksum can still bind ambiguous JSON. Validate the entire
 	// envelope, including its transaction, before interpreting either or reading blobs.
-	if strictjson.Validate(data, strictjson.Budget{Bytes: maxManagedFile, Depth: 32, Entries: 100000}) != nil {
+	if strictjson.Validate(data, strictjson.Budget{Bytes: maxStateDocument, Depth: 32, Entries: 100000}) != nil {
 		return tx, fmt.Errorf("invalid transaction journal JSON")
 	}
 	var envelope transactionEnvelope
@@ -479,7 +479,7 @@ func unmarshalTransaction(data []byte, schema int, tx *transaction) error {
 // Only the exact versioned carrier may supply the write set. Typed JSON
 // decoding otherwise accepts case-folded aliases and ignores unknown carriers.
 func validateVersionedFiles(data []byte, schemaName string) error {
-	if strictjson.Validate(data, strictjson.Budget{Bytes: maxManagedFile, Depth: 32, Entries: 100000}) != nil {
+	if strictjson.Validate(data, strictjson.Budget{Bytes: maxStateDocument, Depth: 32, Entries: 100000}) != nil {
 		return fmt.Errorf("invalid %s transaction JSON", schemaName)
 	}
 	var fields map[string]json.RawMessage

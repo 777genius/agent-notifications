@@ -18,6 +18,7 @@ import (
 
 	"github.com/777genius/agent-notifications/internal/desktopinstall"
 	"github.com/777genius/agent-notifications/internal/installruntime"
+	"github.com/777genius/agent-notifications/internal/managedfile"
 	"github.com/777genius/agent-notifications/internal/opencodeplugin"
 	uap "github.com/777genius/plugin-kit-ai/install/integrationctl/opencodeplugin"
 )
@@ -308,11 +309,11 @@ func readBinary(path string, p platform) ([]byte, uint32, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	if !info.Mode().IsRegular() || (p.goos != "windows" && info.Mode().Perm()&0111 == 0) || info.Size() > 32<<20 {
+	if !info.Mode().IsRegular() || (p.goos != "windows" && info.Mode().Perm()&0111 == 0) || info.Size() > managedfile.MaxBytes {
 		return nil, 0, errors.New("binary must be a bounded executable regular file")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, 32<<20+1))
-	if err != nil || len(data) > 32<<20 {
+	data, err := io.ReadAll(io.LimitReader(f, managedfile.MaxBytes+1))
+	if err != nil || len(data) > managedfile.MaxBytes {
 		return nil, 0, errors.New("binary read failed or exceeded limit")
 	}
 	if !installruntime.WriterCompatible(data) {

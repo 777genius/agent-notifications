@@ -18,7 +18,7 @@ if [ -n "$TEST_NATIVE_ZIP" ]; then
 fi
 [ -f "$TEST_BINARY" ] || exit 2
 # CI qualifies release-mode bytes: unstripped Windows debug symbols can exceed
-# the product's existing 32 MiB executable bound. Keep the actual size visible.
+# the product's 64 MiB executable bound (internal/managedfile). Keep the actual size visible.
 source_size=$(wc -c < "$TEST_BINARY" | tr -d '[:space:]')
 printf 'OpenCode fixture native source: %s bytes\n' "$source_size"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

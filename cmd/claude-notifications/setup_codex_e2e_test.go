@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/777genius/agent-notifications/internal/managedfile"
 	"github.com/777genius/agent-notifications/internal/testenv"
 	"io"
 	"net/http"
@@ -339,8 +340,8 @@ func TestSetupCodexE2EInstalledLaunchersSurviveReplacement(t *testing.T) {
 	binary := buildCLIBinary(t)
 	if info, err := os.Stat(binary); err != nil {
 		t.Fatal(err)
-	} else if info.Size() > 32<<20 {
-		t.Skip("coverage-instrumented test executable exceeds the 32 MiB managed staging cap")
+	} else if info.Size() > managedfile.MaxBytes {
+		t.Skip("coverage-instrumented test executable exceeds the managed staging cap")
 	}
 	f := newSetupE2E(t)
 	platformName := "claude-notifications-" + runtime.GOOS + "-" + runtime.GOARCH
@@ -387,8 +388,8 @@ func TestSetupCodexE2EConfigureNotifications(t *testing.T) {
 	bin := buildCLIBinary(t)
 	if info, err := os.Stat(bin); err != nil {
 		t.Fatal(err)
-	} else if info.Size() > 32<<20 {
-		t.Skip("coverage-instrumented test executable exceeds the 32 MiB managed staging cap")
+	} else if info.Size() > managedfile.MaxBytes {
+		t.Skip("coverage-instrumented test executable exceeds the managed staging cap")
 	}
 	f := newSetupE2E(t)
 	body, err := os.ReadFile(bin)
