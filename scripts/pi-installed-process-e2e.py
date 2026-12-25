@@ -11,7 +11,6 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
-import sys
 import time
 
 REPO = Path(__file__).resolve().parents[1]
@@ -120,8 +119,6 @@ def command(executable, args, root, env):
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=root / "project", env=env, timeout=180)
     P.require(len(result.stdout) + len(result.stderr) <= 4 * 1024 * 1024, "product_command_output_limit")
     if result.returncode != 0:
-        # TEMPORARY diagnostic, removed before review.
-        print("TEMP-DIAG " + repr(result.stderr[-2000:]), file=sys.stderr, flush=True)
         name = str(args[0]) if str(args[0]) in ("setup-notifications", "internal-install-runtime") else "unknown"
         raise RuntimeError("product_command_failed:" + name + ":" + json.dumps(_command_failure(result), sort_keys=True))
     return result.stdout
