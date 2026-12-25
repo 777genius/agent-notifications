@@ -32,6 +32,18 @@ type Status struct {
 	DedupScope string                       `json:"dedup_scope"`
 	RateScope  string                       `json:"rate_scope"`
 	Navigation agentnotify.NavigationStatus `json:"navigation"`
+	// Diagnostic is added by this adapter only; status ports leave it nil.
+	Diagnostic *Diagnostic `json:"diagnostic,omitempty"`
+}
+
+// Diagnostic is fixed operator guidance. It never carries paths or identities.
+type Diagnostic struct {
+	Code   string `json:"code"`
+	Action string `json:"action"`
+}
+type diagnosedReceipt struct {
+	agentnotify.Receipt
+	Diagnostic *Diagnostic `json:"diagnostic"`
 }
 
 // StatusPort must only read configuration; no migration, probes or maintenance.
@@ -44,6 +56,9 @@ type Options struct {
 	Clock   agentnotify.Clock
 	// AdapterKind is operator configured: codex or claude. Never model supplied.
 	AdapterKind string
+	// Diagnose optionally explains an unusable installation. It is read-only and
+	// consulted only after a configuration refusal, never for delivery outcomes.
+	Diagnose func() *Diagnostic
 	// CloseResources is called once after every SDK handler has joined.
 	CloseResources func() error
 }
@@ -129,7 +144,7 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 		if r.Status == "unknown" {
 			r.RetrySafe = false
 		}
-		return toolResult(r), nil
+		return o.explain(r), nil
 	})
 	s.AddTool(&sdk.Tool{Name: "notification_status", Description: "Read configuration and navigation eligibility for this call without sending. Eligible navigation is based on policy and caller context, not proof that the app or chat can open.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		var args map[string]json.RawMessage
@@ -139,7 +154,7 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 		orig, reason := requestOrigin(o.AdapterKind, req.Params.Meta)
 		status, e := o.Status.Status(ctx, orig)
 		if e != nil {
-			return toolResult(rejected("configuration_unavailable")), nil
+			return o.explain(rejected("configuration_unavailable")), nil
 		}
 		if !origin.Text(status.Configuration, 128, true) || !origin.Text(status.Capability, 128, true) || !validStatusNavigation(status.Navigation) {
 			return toolResult(rejected("invalid_status")), nil
@@ -147,6 +162,9 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 		status.ContextReason = reason
 		status.DedupScope = requestScope(orig)
 		status.RateScope = status.DedupScope
+		if status.Configuration == "configuration_invalid" && o.Diagnose != nil {
+			status.Diagnostic = o.Diagnose()
+		}
 		raw, _ := json.Marshal(status)
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(raw)}}, StructuredContent: status}, nil
 	})
@@ -219,6 +237,26 @@ func toolResult(r agentnotify.Receipt) *sdk.CallToolResult {
 	}
 	raw, _ := json.Marshal(r)
 	return &sdk.CallToolResult{IsError: r.Status == "rejected", Content: []sdk.Content{&sdk.TextContent{Text: string(raw)}}, StructuredContent: r}
+}
+
+// explain keeps the reason vocabulary and adds the cause when it is known.
+func (o Options) explain(r agentnotify.Receipt) *sdk.CallToolResult {
+	result := toolResult(r)
+	receipt, ok := result.StructuredContent.(agentnotify.Receipt)
+	if o.Diagnose == nil || !ok || receipt.Status != "rejected" {
+		return result
+	}
+	switch receipt.Reason {
+	case "configuration_unavailable", "configuration_invalid", "shared_service_unavailable":
+	default:
+		return result
+	}
+	if d := o.Diagnose(); d != nil {
+		diagnosed := diagnosedReceipt{receipt, d}
+		raw, _ := json.Marshal(diagnosed)
+		result.Content, result.StructuredContent = []sdk.Content{&sdk.TextContent{Text: string(raw)}}, diagnosed
+	}
+	return result
 }
 func requestOrigin(kind string, meta sdk.Meta) (origin.Context, string) {
 	o := origin.Context{Provider: kind, Namespace: "mcp", AnonymousCaller: "shared_mcp", Provenance: origin.ClientMetadata, Locality: origin.LocalityUnknown, Interface: origin.InterfaceUnknown}

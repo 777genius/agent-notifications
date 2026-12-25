@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 )
 
@@ -92,4 +93,46 @@ func validateOrphanRequest(req OrphanRecoveryRequest) error {
 		return orphanConflict("selection", req.RuntimeRoot, fmt.Errorf("exact installation, generation, consumer and physical runtime required"))
 	}
 	return nil
+}
+
+// MissingProfiles returns, in stable order, the Codex profiles whose hooks
+// registration and entire secondary runtime root are both absent: deleted, or
+// on a volume that is not mounted. It only observes: such records still require
+// an explicit OrphanRecoveryRequest for each consumer. Other consumers are not
+// profiles: an absent Claude runtime is a cleaned cache that a reinstall restores.
+func MissingProfiles(l Ledger) []string {
+	var ids []string
+	for id, c := range l.Consumers {
+		if !strings.HasPrefix(id, "codex:") || c.Registration == "" || orphanOverlap(l.RuntimeRoot, c.RuntimeRoot) {
+			continue
+		}
+		shared, owns := false, false
+		for other, retained := range l.Consumers {
+			shared = shared || other != id && orphanOverlap(c.RuntimeRoot, retained.RuntimeRoot)
+		}
+		for path := range l.Files {
+			owns = owns || pathWithinRoot(c.RuntimeRoot, path)
+		}
+		if shared || !owns {
+			continue
+		}
+		if _, err := observeOrphanAbsence(c.RuntimeRoot); err != nil {
+			continue
+		}
+		if _, err := observeOrphanAbsence(c.Registration); err != nil {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func inMissingProfile(l Ledger, missing []string, path string) bool {
+	for _, id := range missing {
+		if pathWithinRoot(l.Consumers[id].RuntimeRoot, path) {
+			return true
+		}
+	}
+	return false
 }

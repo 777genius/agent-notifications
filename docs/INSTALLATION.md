@@ -291,7 +291,42 @@ Ordinary install and removal remain strict about every managed asset. For an
 abandoned secondary runtime, use the exact consumer ID, physical runtime root,
 installation ID and positive generation from that installation's ownership
 record. A missing registration alone does not establish an orphan. Keep retained
-assets intact and preview first:
+assets intact and preview first.
+
+If a Codex profile folder was deleted (for example a temporary `CODEX_HOME` under
+`/tmp`), let the installer find it and print the exact preview command:
+
+```sh
+claude-notifications internal-install-runtime --list-missing-profiles
+```
+
+The list is read-only and accepts only `--control-root ABS` and `--json`. It shows
+Codex profiles whose runtime folder and registration are both missing. A profile on
+an unmounted drive looks the same: reconnect the drive instead of recovering it.
+Several missing profiles do not block each other, but each one is recovered
+separately: run the printed preview, repeat it without `--dry-run`, then list
+again, because every recovery changes the generation. The installation works again
+after the last one.
+On Windows the printed commands use PowerShell syntax.
+
+When you upgrade from a release without this command, the refused installer prints
+it with the full path of a saved copy of the new release (in the user cache, under
+`agent-notifications/recovery`). Rerun the installer after recovering; the copy can
+then be deleted.
+
+If a recovery was interrupted and another missing profile has partly reappeared
+since, `--recover-pending` refuses with that profile's path. Move the reappeared
+folder aside, run `--recover-pending` again, then list the remaining profiles.
+
+A direct MCP registration whose `config.toml` was in a deleted folder does not
+break the installation and is not listed. Once the installation is healthy, remove
+it with `setup-notifications remove`, passing the recorded config path, runtime
+root, command and current generation. This recreates the config's parent folder
+with an empty lock file, which you can delete afterwards. If a skill copy was
+registered together with that config, `remove` refuses because the recorded copy
+is gone too; the leftover record is harmless and can stay.
+
+The full form of the command is:
 
 ```sh
 claude-notifications internal-install-runtime --recover-orphan-consumer \

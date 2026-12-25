@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -26,7 +27,7 @@ var reconcileRuntimeNativeRegistration = installruntime.ReconcileNativeRegistrat
 
 // The verified staged executable is the sole shell installer mutation adapter.
 // There is no notification delivery, application launch or feature activation.
-func installRuntime(args []string, output io.Writer) error {
+func installRuntime(args []string, output io.Writer) (resultErr error) {
 	flags := flag.NewFlagSet("internal-install-runtime", flag.ContinueOnError)
 	flags.SetOutput(output)
 	source := flags.String("stage", "", "verified staging directory")
@@ -42,6 +43,7 @@ func installRuntime(args []string, output io.Writer) error {
 	consumer := flags.String("consumer", "claude-hooks", "managed consumer identity")
 	seedEnabled := flags.Bool("seed-enabled-if-absent", false, "initialize absent shared enablement for a confirmed notification install")
 	orphan := flags.Bool("recover-orphan-consumer", false, "recover exactly one entirely absent consumer")
+	listMissing := flags.Bool("list-missing-profiles", false, "list missing client profiles with their recovery preview commands (read-only)")
 	redo := flags.Bool("recover-pending", false, "replay the existing pending transaction")
 	rollback := flags.Bool("rollback-pending", false, "reverse the existing pending transaction (does not restore payload)")
 	dryRun := flags.Bool("dry-run", false, "read-only orphan recovery preview")
@@ -56,6 +58,17 @@ func installRuntime(args []string, output io.Writer) error {
 	flags.Visit(func(f *flag.Flag) { seen[f.Name] = true })
 	if *seedEnabled && (*remove || *refresh || *entry == "" || *control == "") {
 		return fmt.Errorf("enablement seed requires an explicit new runtime installation")
+	}
+	if *listMissing {
+		for key := range seen {
+			if key != "list-missing-profiles" && key != "control-root" && key != "json" {
+				return fmt.Errorf("--%s is incompatible with --list-missing-profiles", key)
+			}
+		}
+		if flags.NArg() != 0 {
+			return fmt.Errorf("--list-missing-profiles accepts no positional arguments")
+		}
+		return listMissingProfiles(output, *control, *jsonOutput)
 	}
 	if *orphan || *redo || *rollback {
 		modes := 0
@@ -115,6 +128,7 @@ func installRuntime(args []string, output io.Writer) error {
 	if flags.NArg() != 0 || (!*remove && *source == "") || *target == "" {
 		return fmt.Errorf("stage and target are required")
 	}
+	defer func() { resultErr = explainMissingProfiles(*control, resultErr) }()
 	stage, err := filepath.Abs(*source)
 	if err != nil {
 		return err
@@ -598,6 +612,69 @@ func pendingRecoveryControl(control string) (installruntime.Ledger, error) {
 		}
 	}
 	return ledger, nil
+}
+
+type missingProfileResult struct {
+	runtimeRecoveryResult
+	PreviewCommand []string `json:"preview_command,omitempty"`
+}
+
+// listMissingProfiles only observes. It fills in the exact fences the explicit
+// single-consumer recovery requires; it neither selects nor changes anything.
+func listMissingProfiles(out io.Writer, control string, asJSON bool) error {
+	refused := func(err error) error { return &runtimeRecoveryPublicError{code: "recovery_conflict", cause: err} }
+	if control == "" {
+		root, err := installruntime.ControlRoot()
+		if err == nil {
+			control, err = installruntime.CanonicalPath(root)
+		}
+		if err != nil {
+			return refused(err)
+		}
+	}
+	if err := recoveryCLIPath(control); err != nil {
+		return fmt.Errorf("control-root: %w", err)
+	}
+	ledger, _, err := installruntime.ReadOwnership(control)
+	if err != nil {
+		return refused(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return refused(err)
+	}
+	profiles := []missingProfileResult{}
+	for _, id := range installruntime.MissingProfiles(ledger) {
+		c := ledger.Consumers[id]
+		p, _ := installruntime.PreviewOrphanConsumer(control, installruntime.OrphanRecoveryRequest{InstallationID: ledger.ID, ExpectedGeneration: ledger.Generation, ConsumerID: id, RuntimeRoot: c.RuntimeRoot, Consumer: c})
+		r := missingProfileResult{runtimeRecoveryResult: runtimeRecoveryResult{Mode: "preview", InstallationID: boundedRecoveryText(ledger.ID), Generation: ledger.Generation, ConsumerID: boundedRecoveryText(id), RuntimeRoot: boundedRecoveryText(c.RuntimeRoot),
+			SelectedCount: p.SelectedCount, Admissible: p.Admissible, ConflictCode: boundedRecoveryText(p.ConflictCode), ConflictPath: boundedRecoveryText(p.ConflictPath), NativeValidated: p.NativeValidated, NativeIdentityRefresh: p.NativeIdentityRefresh}}
+		if r.InstallationID == "" || r.ConsumerID == "" || r.RuntimeRoot == "" {
+			r.Admissible, r.ConflictCode = false, "selection"
+		}
+		if r.Admissible {
+			r.PreviewCommand = []string{executable, "internal-install-runtime", "--recover-orphan-consumer", "--consumer", id, "--runtime-root", c.RuntimeRoot, "--control-root", control,
+				"--expected-installation-id", ledger.ID, "--expected-generation", strconv.FormatUint(ledger.Generation, 10), "--dry-run"}
+		}
+		profiles = append(profiles, r)
+	}
+	if asJSON {
+		return json.NewEncoder(out).Encode(struct {
+			MissingProfiles []missingProfileResult `json:"missing_profiles"`
+		}{profiles})
+	}
+	text := fmt.Sprintf("missing profiles: %d\n", len(profiles))
+	for _, r := range profiles {
+		text += fmt.Sprintf("\nconsumer=%q runtime=%q files=%d admissible=%t conflict=%s path=%q\n", r.ConsumerID, r.RuntimeRoot, r.SelectedCount, r.Admissible, r.ConflictCode, r.ConflictPath)
+		if r.PreviewCommand != nil {
+			text += "  " + strings.Join(quoteWizardArgs(r.PreviewCommand), " ") + "\n"
+		}
+	}
+	if len(profiles) != 0 {
+		text += "\nA profile on an unmounted drive also looks missing: reconnect the drive instead of recovering it.\nIf the profile was deleted, run its preview command, then repeat it without --dry-run to forget its records. Each recovery changes the generation: list again before the next one.\n"
+	}
+	_, err = io.WriteString(out, text)
+	return err
 }
 
 func runRuntimeRecovery(out io.Writer, control, consumer, runtimeRoot, id string, generation uint64, orphan, redo, preview, asJSON bool) error {
