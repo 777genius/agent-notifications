@@ -272,6 +272,10 @@ Focus is **window-level**. Windows Terminal runs every tab and split pane inside
 - Multiple **separate** windows → best effort (the foreground / most-recent window is chosen); it may not be the exact one when the session is in a background window.
 - **Tabs and split panes** inside a window are not individually targetable.
 
+### tmux / psmux
+
+Inside tmux (including [psmux](https://github.com/psmux/psmux)), the toast title names the window, e.g. `✅ Completed · pwsh (work:2)`, and a click switches the attached client to that session, window and pane, then raises the client's terminal window. psmux repeats pane ids across its per-session servers, so the pane is matched by the server pid in `$TMUX`; an ambiguous match falls back to plain window focus. Sessions started from `claude agents` run in a background daemon whose hooks don't see the pane's `$TMUX`, so they keep the window-level behaviour.
+
 ### Terminal bell (tab indicator)
 
 Separately from click-to-focus, the `terminalBell` option (on by default) now works on Windows. A Claude hook is spawned with its *own* hidden console (`CREATE_NO_WINDOW`), so writing to its own `CONOUT$` would ring a private, invisible console. Instead the plugin detaches that console and attaches to an ancestor's (`AttachConsole`) — the Claude session's console, which is the visible pane's ConPTY — then writes a BEL byte there. The BEL reaches the **originating** Windows Terminal pane and WT flags that tab's bell indicator.
