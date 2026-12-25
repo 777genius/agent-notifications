@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Windows: clicking a notification no longer brings up the desktop when the session was started from Explorer (Run dialog, shortcut) and Windows Terminal took it over as the default terminal. The Windows Terminal window is still found only if its title contains the project folder name. Otherwise the click raises another window with that name in its title, such as an editor, or does nothing ([#701](https://github.com/777genius/agent-notifications/issues/701)).
+- Windows: an existing installer lock file that only inherited a foreign write grant from a parent folder (for example a Codex sandbox group granted `Modify` and `DeleteChild` on `%USERPROFILE%\.claude`) no longer blocks an update. When the installer takes the lock for writing, it now restricts that empty lock file to the current user, SYSTEM and Administrators. Foreign write grants set explicitly on the lock are still refused, as are non-empty files, and read-only checks never change the file. The managed control directory itself is still refused while it carries a foreign write grant ([#709](https://github.com/777genius/agent-notifications/pull/709)).
 
 ## [1.51.9] - 2026-12-20
 
@@ -29,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.51.7] - 2026-12-18
 
 ### Added
+- Windows: click-to-focus inside tmux and psmux. The toast title names the tmux window, and a click switches the attached client to the originating session, window and pane before raising its terminal window. Outside tmux nothing changes. Known limit: when no attached client shows the originating session, psmux 3.4.0 may switch a different client or none.
 - Windows: retained desktop callback generations and the installed cold-callback proof. The route stays disabled (`windowscallback.Qualified` is false) until the installed shipping callback evidence is accepted, so setup refuses the Windows local route and navigation status reports `unsupported_platform`.
 
 ### Changed
