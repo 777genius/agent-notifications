@@ -11,6 +11,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 import time
 
 REPO = Path(__file__).resolve().parents[1]
