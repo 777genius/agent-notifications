@@ -63,6 +63,10 @@ type Options struct {
 	CloseResources func() error
 }
 
+// Clients that defer tool schemas show only tool names, so the server states
+// when to reach for notify. It must stay consistent with the tool description.
+const serverInstructions = "Use the notify tool during ongoing work to reach a user who may be away: when you are blocked or need their attention, or when a long task passes a meaningful milestone. Use it also for alerts the user asked for. Leave routine completion to lifecycle hooks unless they are known to be off or the user asks for a separate alert, and do not duplicate a native question or approval prompt. Check notification_status before choosing navigation."
+
 // Run owns the supplied I/O. Close must unblock both Read and Write. Caller
 // cancellation (including a signal-derived context), EOF and framing failure
 // cancel all request contexts, join SDK handlers, then close composition resources.
@@ -73,7 +77,7 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 	}
 	c := newConnection(ctx, owned, o.Clock)
 	defer func() { _ = c.Close(); <-c.writerDone; <-c.watchDone }()
-	s := sdk.NewServer(&sdk.Implementation{Name: "agent-notifications", Version: "phase5"}, &sdk.ServerOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	s := sdk.NewServer(&sdk.Implementation{Name: "agent-notifications", Version: "phase5"}, &sdk.ServerOptions{Instructions: serverInstructions, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	s.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (result sdk.Result, err error) {
 			if method == "initialize" {
