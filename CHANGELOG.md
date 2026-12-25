@@ -8,7 +8,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- Windows: clicking a notification no longer brings up the desktop when the session was started from Explorer (Run dialog, shortcut) and Windows Terminal took it over as the default terminal. The Windows Terminal window is still found only if its title contains the project folder name. Otherwise the click raises another window with that name in its title, such as an editor, or does nothing ([#701](https://github.com/777genius/agent-notifications/issues/701)).
 - Windows: an existing installer lock file that only inherited a foreign write grant from a parent folder (for example a Codex sandbox group granted `Modify` and `DeleteChild` on `%USERPROFILE%\.claude`) no longer blocks an update. When the installer takes the lock for writing, it now restricts that empty lock file to the current user, SYSTEM and Administrators. Foreign write grants set explicitly on the lock are still refused, as are non-empty files, and read-only checks never change the file. The managed control directory itself is still refused while it carries a foreign write grant ([#709](https://github.com/777genius/agent-notifications/pull/709)).
 
 ## [1.51.9] - 2026-12-20
