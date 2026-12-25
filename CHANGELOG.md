@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- Windows: installing or updating to 1.51.8 and 1.51.9 no longer fails with "managed input exceeds size limit". The official Windows executable grew past the installer's 32 MiB per-file limit, so the installer refused it and hooks stayed silent. The limit is now 64 MiB and is shared by the Claude, Gemini, OpenCode, Qoder and Linux callback installers. The release check now installs the exact Windows and Linux binaries before they are published ([#726](https://github.com/777genius/agent-notifications/issues/726)).
+- Windows: fixes installs and updates failing with "managed input exceeds size limit" in 1.51.8 and 1.51.9. Those two releases still carry the old limit, so upgrade to the release that contains this fix. The official Windows executable grew past the installer's 32 MiB per-file limit, so the installer refused it and hooks stayed silent. The limit is now 64 MiB and is shared by the Claude, Gemini, OpenCode, Qoder and Linux callback installers. The release check now installs the real Windows and Linux main binaries before they are published Older installers cannot replace or recover a file above 32 MiB ([#726](https://github.com/777genius/agent-notifications/issues/726)).
 
 ## [1.51.9] - 2026-12-20
 
