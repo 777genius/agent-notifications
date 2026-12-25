@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 )
 
@@ -92,4 +93,46 @@ func validateOrphanRequest(req OrphanRecoveryRequest) error {
 		return orphanConflict("selection", req.RuntimeRoot, fmt.Errorf("exact installation, generation, consumer and physical runtime required"))
 	}
 	return nil
+}
+
+// DeletedProfiles returns, in stable order, the consumers whose registration
+// and entire secondary runtime root are both absent. It only observes: such
+// records still require an explicit OrphanRecoveryRequest for each consumer.
+func DeletedProfiles(l Ledger) []string {
+	var ids []string
+	for id, c := range l.Consumers {
+		// Without a recorded registration (Claude hooks), an absent runtime is
+		// a cleaned cache that a reinstall restores, not a deleted profile.
+		if c.Registration == "" || orphanOverlap(l.RuntimeRoot, c.RuntimeRoot) {
+			continue
+		}
+		shared, owns := false, false
+		for other, retained := range l.Consumers {
+			shared = shared || other != id && orphanOverlap(c.RuntimeRoot, retained.RuntimeRoot)
+		}
+		for path := range l.Files {
+			owns = owns || pathWithinRoot(c.RuntimeRoot, path)
+		}
+		if shared || !owns {
+			continue
+		}
+		if _, err := observeOrphanAbsence(c.RuntimeRoot); err != nil {
+			continue
+		}
+		if _, err := observeOrphanAbsence(c.Registration); err != nil {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func inDeletedProfile(l Ledger, deleted []string, path string) bool {
+	for _, id := range deleted {
+		if pathWithinRoot(l.Consumers[id].RuntimeRoot, path) {
+			return true
+		}
+	}
+	return false
 }

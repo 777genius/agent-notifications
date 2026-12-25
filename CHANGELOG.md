@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `claude-notifications internal-install-runtime --list-deleted-profiles` lists client profiles whose folders were deleted and prints the exact recovery preview command for each one. It is read-only.
+
 ### Fixed
+- An installation that still records deleted Codex profiles (for example temporary ones under `/tmp`) can be recovered again. Several deleted profiles no longer block each other's recovery, and retained Gemini and current OpenCode registrations no longer refuse it. Files that still exist, and profiles that are only partly deleted, are still refused.
+- MCP `notify` and `notification_status`, `setup-notifications status` and a refused install or update now say when a deleted profile is the cause and which command to run.
 - Windows: an existing installer lock file that only inherited a foreign write grant from a parent folder (for example a Codex sandbox group granted `Modify` and `DeleteChild` on `%USERPROFILE%\.claude`) no longer blocks an update. When the installer takes the lock for writing, it now restricts that empty lock file to the current user, SYSTEM and Administrators. Foreign write grants set explicitly on the lock are still refused, as are non-empty files, and read-only checks never change the file. The managed control directory itself is still refused while it carries a foreign write grant ([#709](https://github.com/777genius/agent-notifications/pull/709)).
 
 ## [1.51.9] - 2026-12-20

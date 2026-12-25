@@ -33,10 +33,17 @@ func validateOrphanAssets(l Ledger, d orphanDecision) error {
 		}
 	}
 	sort.Strings(paths)
+	deleted := DeletedProfiles(l)
 	for _, p := range paths {
 		got, err := Fingerprint(p)
 		if err != nil {
 			return orphanConflict("retained_file", p, err)
+		}
+		// Several profiles can vanish together. Another wholly deleted profile
+		// must not block this one: its records stay in the ledger, which keeps
+		// refusing ordinary use until that profile is recovered explicitly too.
+		if !got.Exists && inDeletedProfile(l, deleted, p) {
+			continue
 		}
 		if got != l.Files[p] {
 			return orphanConflict("retained_file", p, fmt.Errorf("managed fingerprint changed without transaction"))

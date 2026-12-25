@@ -14,6 +14,7 @@ import (
 	notifymcp "github.com/777genius/agent-notifications/internal/agentnotify/mcp"
 	"github.com/777genius/agent-notifications/internal/agentnotify/origin"
 	notifyruntime "github.com/777genius/agent-notifications/internal/agentnotify/runtime"
+	"github.com/777genius/agent-notifications/internal/installruntime"
 )
 
 const agentNotifyHelp = "Usage: notify [--context-file PATH] [--help]\nRead one literal notification JSON document from stdin through EOF.\nUnknown outcomes must never be retried automatically.\n"
@@ -94,6 +95,18 @@ type agentMCPPorts struct {
 	Backend notifymcp.Backend
 	Status  notifymcp.StatusPort
 	Clock   agentnotify.Clock
+	// ControlRoot selects the installation explained after a refusal.
+	ControlRoot string
+}
+
+// agentNotifyDiagnose explains the one installation state that only an explicit
+// recovery can repair. It reads ownership and absence, never file contents.
+func agentNotifyDiagnose(controlRoot string) *notifymcp.Diagnostic {
+	ledger, pending, err := installruntime.ReadOwnership(controlRoot)
+	if err != nil || pending || len(installruntime.DeletedProfiles(ledger)) == 0 {
+		return nil
+	}
+	return &notifymcp.Diagnostic{Code: "managed_file_missing", Action: installruntime.DeletedProfileAction}
 }
 
 func agentNotifyExecutePorts(ctx context.Context, command string, args []string, options notifyruntime.Options, ports *agentMCPPorts) int {
@@ -152,7 +165,7 @@ func agentNotifyExecutePorts(ctx context.Context, command string, args []string,
 			defer cancel()
 			_ = backend.Close(closeCtx)
 		}()
-		ports = &agentMCPPorts{Backend: backend, Status: agentNotifyStatus{backend}, Clock: backend.Clock()}
+		ports = &agentMCPPorts{Backend: backend, Status: agentNotifyStatus{backend}, Clock: backend.Clock(), ControlRoot: options.ControlRoot}
 	}
 	if ports.Backend == nil || ports.Status == nil || ports.Clock == nil {
 		return fail("runtime_unavailable")
@@ -180,7 +193,8 @@ func agentNotifyExecutePorts(ctx context.Context, command string, args []string,
 	if command == "notify" {
 		return notifycli.Run(ctx, args, input, output, diagnostic, notifycli.Options{Backend: ports.Backend, Clock: ports.Clock})
 	}
-	err = notifymcp.Run(ctx, owned, notifymcp.Options{Backend: ports.Backend, Clock: ports.Clock, Status: ports.Status, AdapterKind: integration})
+	err = notifymcp.Run(ctx, owned, notifymcp.Options{Backend: ports.Backend, Clock: ports.Clock, Status: ports.Status, AdapterKind: integration,
+		Diagnose: func() *notifymcp.Diagnostic { return agentNotifyDiagnose(ports.ControlRoot) }})
 	if err != nil {
 		return fail("connection_closed")
 	}
