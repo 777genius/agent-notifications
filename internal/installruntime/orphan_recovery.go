@@ -95,15 +95,15 @@ func validateOrphanRequest(req OrphanRecoveryRequest) error {
 	return nil
 }
 
-// DeletedProfiles returns, in stable order, the consumers whose registration
-// and entire secondary runtime root are both absent. It only observes: such
-// records still require an explicit OrphanRecoveryRequest for each consumer.
-func DeletedProfiles(l Ledger) []string {
+// MissingProfiles returns, in stable order, the Codex profiles whose hooks
+// registration and entire secondary runtime root are both absent: deleted, or
+// on a volume that is not mounted. It only observes: such records still require
+// an explicit OrphanRecoveryRequest for each consumer. Other consumers are not
+// profiles: an absent Claude runtime is a cleaned cache that a reinstall restores.
+func MissingProfiles(l Ledger) []string {
 	var ids []string
 	for id, c := range l.Consumers {
-		// Without a recorded registration (Claude hooks), an absent runtime is
-		// a cleaned cache that a reinstall restores, not a deleted profile.
-		if c.Registration == "" || orphanOverlap(l.RuntimeRoot, c.RuntimeRoot) {
+		if !strings.HasPrefix(id, "codex:") || c.Registration == "" || orphanOverlap(l.RuntimeRoot, c.RuntimeRoot) {
 			continue
 		}
 		shared, owns := false, false
@@ -128,8 +128,8 @@ func DeletedProfiles(l Ledger) []string {
 	return ids
 }
 
-func inDeletedProfile(l Ledger, deleted []string, path string) bool {
-	for _, id := range deleted {
+func inMissingProfile(l Ledger, missing []string, path string) bool {
+	for _, id := range missing {
 		if pathWithinRoot(l.Consumers[id].RuntimeRoot, path) {
 			return true
 		}

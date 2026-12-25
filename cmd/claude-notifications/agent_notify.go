@@ -103,10 +103,10 @@ type agentMCPPorts struct {
 // recovery can repair. It reads ownership and absence, never file contents.
 func agentNotifyDiagnose(controlRoot string) *notifymcp.Diagnostic {
 	ledger, pending, err := installruntime.ReadOwnership(controlRoot)
-	if err != nil || pending || len(installruntime.DeletedProfiles(ledger)) == 0 {
+	if err != nil || pending || len(installruntime.MissingProfiles(ledger)) == 0 {
 		return nil
 	}
-	return &notifymcp.Diagnostic{Code: "managed_file_missing", Action: installruntime.DeletedProfileAction}
+	return &notifymcp.Diagnostic{Code: "managed_file_missing", Action: installruntime.MissingProfileAction}
 }
 
 func agentNotifyExecutePorts(ctx context.Context, command string, args []string, options notifyruntime.Options, ports *agentMCPPorts) int {

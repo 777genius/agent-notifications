@@ -27,7 +27,7 @@ var reconcileRuntimeNativeRegistration = installruntime.ReconcileNativeRegistrat
 
 // The verified staged executable is the sole shell installer mutation adapter.
 // There is no notification delivery, application launch or feature activation.
-func installRuntime(args []string, output io.Writer) error {
+func installRuntime(args []string, output io.Writer) (resultErr error) {
 	flags := flag.NewFlagSet("internal-install-runtime", flag.ContinueOnError)
 	flags.SetOutput(output)
 	source := flags.String("stage", "", "verified staging directory")
@@ -43,7 +43,7 @@ func installRuntime(args []string, output io.Writer) error {
 	consumer := flags.String("consumer", "claude-hooks", "managed consumer identity")
 	seedEnabled := flags.Bool("seed-enabled-if-absent", false, "initialize absent shared enablement for a confirmed notification install")
 	orphan := flags.Bool("recover-orphan-consumer", false, "recover exactly one entirely absent consumer")
-	listDeleted := flags.Bool("list-deleted-profiles", false, "list deleted client profiles with their recovery preview commands (read-only)")
+	listMissing := flags.Bool("list-missing-profiles", false, "list missing client profiles with their recovery preview commands (read-only)")
 	redo := flags.Bool("recover-pending", false, "replay the existing pending transaction")
 	rollback := flags.Bool("rollback-pending", false, "reverse the existing pending transaction (does not restore payload)")
 	dryRun := flags.Bool("dry-run", false, "read-only orphan recovery preview")
@@ -59,16 +59,16 @@ func installRuntime(args []string, output io.Writer) error {
 	if *seedEnabled && (*remove || *refresh || *entry == "" || *control == "") {
 		return fmt.Errorf("enablement seed requires an explicit new runtime installation")
 	}
-	if *listDeleted {
+	if *listMissing {
 		for key := range seen {
-			if key != "list-deleted-profiles" && key != "control-root" && key != "json" {
-				return fmt.Errorf("--%s is incompatible with --list-deleted-profiles", key)
+			if key != "list-missing-profiles" && key != "control-root" && key != "json" {
+				return fmt.Errorf("--%s is incompatible with --list-missing-profiles", key)
 			}
 		}
 		if flags.NArg() != 0 {
-			return fmt.Errorf("--list-deleted-profiles accepts no positional arguments")
+			return fmt.Errorf("--list-missing-profiles accepts no positional arguments")
 		}
-		return listDeletedProfiles(output, *control, *jsonOutput)
+		return listMissingProfiles(output, *control, *jsonOutput)
 	}
 	if *orphan || *redo || *rollback {
 		modes := 0
@@ -128,6 +128,7 @@ func installRuntime(args []string, output io.Writer) error {
 	if flags.NArg() != 0 || (!*remove && *source == "") || *target == "" {
 		return fmt.Errorf("stage and target are required")
 	}
+	defer func() { resultErr = explainMissingProfiles(*control, resultErr) }()
 	stage, err := filepath.Abs(*source)
 	if err != nil {
 		return err
@@ -455,11 +456,6 @@ func installRuntime(args []string, output io.Writer) error {
 		return err
 	}
 	ledger, err := installruntime.Commit(ctx, req)
-	if err != nil {
-		if recorded, _, e := installruntime.ReadOwnership(*control); e == nil && len(installruntime.DeletedProfiles(recorded)) != 0 {
-			err = fmt.Errorf("%w\n%s", err, installruntime.DeletedProfileAction)
-		}
-	}
 	if err == nil && seedAfterCommit {
 		// The kernel requires an existing consumer before any policy mutation.
 		// Runtime-only commit preserves policy bytes. Retain the original policy
@@ -618,14 +614,14 @@ func pendingRecoveryControl(control string) (installruntime.Ledger, error) {
 	return ledger, nil
 }
 
-type deletedProfileResult struct {
+type missingProfileResult struct {
 	runtimeRecoveryResult
 	PreviewCommand []string `json:"preview_command,omitempty"`
 }
 
-// listDeletedProfiles only observes. It fills in the exact fences the explicit
+// listMissingProfiles only observes. It fills in the exact fences the explicit
 // single-consumer recovery requires; it neither selects nor changes anything.
-func listDeletedProfiles(out io.Writer, control string, asJSON bool) error {
+func listMissingProfiles(out io.Writer, control string, asJSON bool) error {
 	refused := func(err error) error { return &runtimeRecoveryPublicError{code: "recovery_conflict", cause: err} }
 	if control == "" {
 		root, err := installruntime.ControlRoot()
@@ -647,11 +643,11 @@ func listDeletedProfiles(out io.Writer, control string, asJSON bool) error {
 	if err != nil {
 		return refused(err)
 	}
-	profiles := []deletedProfileResult{}
-	for _, id := range installruntime.DeletedProfiles(ledger) {
+	profiles := []missingProfileResult{}
+	for _, id := range installruntime.MissingProfiles(ledger) {
 		c := ledger.Consumers[id]
 		p, _ := installruntime.PreviewOrphanConsumer(control, installruntime.OrphanRecoveryRequest{InstallationID: ledger.ID, ExpectedGeneration: ledger.Generation, ConsumerID: id, RuntimeRoot: c.RuntimeRoot, Consumer: c})
-		r := deletedProfileResult{runtimeRecoveryResult: runtimeRecoveryResult{Mode: "preview", InstallationID: boundedRecoveryText(ledger.ID), Generation: ledger.Generation, ConsumerID: boundedRecoveryText(id), RuntimeRoot: boundedRecoveryText(c.RuntimeRoot),
+		r := missingProfileResult{runtimeRecoveryResult: runtimeRecoveryResult{Mode: "preview", InstallationID: boundedRecoveryText(ledger.ID), Generation: ledger.Generation, ConsumerID: boundedRecoveryText(id), RuntimeRoot: boundedRecoveryText(c.RuntimeRoot),
 			SelectedCount: p.SelectedCount, Admissible: p.Admissible, ConflictCode: boundedRecoveryText(p.ConflictCode), ConflictPath: boundedRecoveryText(p.ConflictPath), NativeValidated: p.NativeValidated, NativeIdentityRefresh: p.NativeIdentityRefresh}}
 		if r.InstallationID == "" || r.ConsumerID == "" || r.RuntimeRoot == "" {
 			r.Admissible, r.ConflictCode = false, "selection"
@@ -664,10 +660,10 @@ func listDeletedProfiles(out io.Writer, control string, asJSON bool) error {
 	}
 	if asJSON {
 		return json.NewEncoder(out).Encode(struct {
-			DeletedProfiles []deletedProfileResult `json:"deleted_profiles"`
+			MissingProfiles []missingProfileResult `json:"missing_profiles"`
 		}{profiles})
 	}
-	text := fmt.Sprintf("deleted profiles: %d\n", len(profiles))
+	text := fmt.Sprintf("missing profiles: %d\n", len(profiles))
 	for _, r := range profiles {
 		text += fmt.Sprintf("\nconsumer=%q runtime=%q files=%d admissible=%t conflict=%s path=%q\n", r.ConsumerID, r.RuntimeRoot, r.SelectedCount, r.Admissible, r.ConflictCode, r.ConflictPath)
 		if r.PreviewCommand != nil {
@@ -675,7 +671,7 @@ func listDeletedProfiles(out io.Writer, control string, asJSON bool) error {
 		}
 	}
 	if len(profiles) != 0 {
-		text += "\nRun one preview command, then repeat it without --dry-run to forget that profile's records. Each recovery changes the generation: list again before the next one.\n"
+		text += "\nA profile on an unmounted drive also looks missing: reconnect the drive instead of recovering it.\nIf the profile was deleted, run its preview command, then repeat it without --dry-run to forget its records. Each recovery changes the generation: list again before the next one.\n"
 	}
 	_, err = io.WriteString(out, text)
 	return err

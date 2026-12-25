@@ -33,8 +33,8 @@ func snapshotFailure(code, path string, err error) error {
 
 const snapshotDiagnosticAction = "Read the installer's read-only recovery preview, or reinstall from a trusted source; then reread status."
 
-// DeletedProfileAction is fixed guidance without installation-specific values.
-const DeletedProfileAction = "A deleted client profile is still recorded in this installation. Run 'claude-notifications internal-install-runtime --list-deleted-profiles' (read-only; add --control-root if you use a custom one) for the exact recovery preview commands; then reread status."
+// MissingProfileAction is fixed guidance without installation-specific values.
+const MissingProfileAction = "Files of a recorded client profile are missing. If its drive is not mounted, reconnect it. If the profile was deleted, run 'claude-notifications internal-install-runtime --list-missing-profiles' (read-only; add --control-root if you use a custom one) for the exact recovery preview commands; then reread status."
 
 // SnapshotDiagnosticFor recognizes typed failures through wrapped errors. Unknown
 // errors receive fixed safe guidance; their text and embedded paths are omitted.
@@ -55,8 +55,8 @@ func SnapshotDiagnosticFor(err error) SnapshotDiagnostic {
 		"policy_invalid", "ledger_invalid", "control_invalid":
 		d.Code = e.Code
 		var missing *snapshotMissingFileError
-		if errors.As(e.Err, &missing) && missing.deletedProfile {
-			d.Action = DeletedProfileAction
+		if errors.As(e.Err, &missing) && missing.missingProfile {
+			d.Action = MissingProfileAction
 		}
 	default:
 		return d
@@ -92,7 +92,7 @@ func checkSnapshotNative(record *NativeRecord) error {
 // Absence is represented by Fingerprint without an OS error.
 type snapshotMissingFileError struct {
 	message        string
-	deletedProfile bool
+	missingProfile bool
 }
 
 func (e *snapshotMissingFileError) Error() string { return e.message }

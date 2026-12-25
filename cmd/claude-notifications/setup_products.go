@@ -34,6 +34,18 @@ func runSetupProductsContext(ctx context.Context, args []string, input io.Reader
 		_, _ = io.WriteString(prompts, "setup-products: "+diagnostic)
 		return code
 	}
+	// The command is written verbatim: the notice encoder would escape it.
+	refuse := func(code int, err error) int {
+		code = fail(code, err)
+		control := a.Scopes["control-root"]
+		if control == "" {
+			control = os.Getenv("AGENT_NOTIFICATIONS_CONTROL_ROOT")
+		}
+		if hint := missingProfilesHint(control); hint != "" {
+			_, _ = io.WriteString(prompts, hint+"\n")
+		}
+		return code
+	}
 	if err != nil {
 		return fail(2, err)
 	}
@@ -63,7 +75,7 @@ func runSetupProductsContext(ctx context.Context, args []string, input io.Reader
 	}
 	if a.Operation == "repair-cache" {
 		if err := repairBootstrapCache(ctx, a, input, output, prompts); err != nil {
-			return fail(1, err)
+			return refuse(1, err)
 		}
 		return 0
 	}
@@ -91,7 +103,7 @@ func runSetupProductsContext(ctx context.Context, args []string, input io.Reader
 			})
 		}
 		if err != nil {
-			return fail(1, err)
+			return refuse(1, err)
 		}
 		return 0
 	}
@@ -184,7 +196,7 @@ func runSetupProductsContext(ctx context.Context, args []string, input io.Reader
 		})
 		cancel()
 		if err != nil {
-			return fail(setupProductErrorCode(err), err)
+			return refuse(setupProductErrorCode(err), err)
 		}
 		if prepare {
 			if a.IntentFile == "" {

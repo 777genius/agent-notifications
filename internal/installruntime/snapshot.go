@@ -110,7 +110,7 @@ func readInstalledSnapshot(root string, requestPolicy *UserPolicy) (InstalledSna
 				code = "managed_file_missing"
 				// Fingerprint represents absence as a zero identity, not an error.
 				// Retain the old mismatch text while making absence discoverable.
-				return s, snapshotFailure(code, path, &snapshotMissingFileError{message: cause.Error(), deletedProfile: inDeletedProfile(l, DeletedProfiles(l), path)})
+				return s, snapshotFailure(code, path, &snapshotMissingFileError{message: cause.Error(), missingProfile: inMissingProfile(l, MissingProfiles(l), path)})
 			}
 			return s, snapshotFailure(code, path, cause)
 		}

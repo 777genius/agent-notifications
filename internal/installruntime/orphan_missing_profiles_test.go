@@ -13,7 +13,7 @@ import (
 // The reported ledger: two throwaway Codex profiles deleted by the OS, a direct
 // MCP registration on the primary runtime whose config vanished with the first
 // one, and retained Gemini and private OpenCode registrations.
-func newDeletedProfilesFixture(t *testing.T) (f *orphanFixture, second, mcpID string) {
+func newMissingProfilesFixture(t *testing.T) (f *orphanFixture, second, mcpID string) {
 	t.Helper()
 	f = newRetainedConsumersFixture(t)
 	runtimeRoot := filepath.Join(f.root, "second-codex", codexcommand.InstallDirName)
@@ -53,19 +53,19 @@ func newDeletedProfilesFixture(t *testing.T) (f *orphanFixture, second, mcpID st
 	return f, second, mcpID
 }
 
-func TestOrphanDeletedProfilesRecoverOneByOne(t *testing.T) {
-	f, second, mcpID := newDeletedProfilesFixture(t)
+func TestOrphanMissingProfilesRecoverOneByOne(t *testing.T) {
+	f, second, mcpID := newMissingProfilesFixture(t)
 	secondRoot := f.before.Consumers[second].RuntimeRoot
 	for _, dir := range []string{filepath.Dir(f.runtime), filepath.Dir(secondRoot)} {
 		if err := os.RemoveAll(dir); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := DeletedProfiles(f.before); !reflect.DeepEqual(got, sortedStrings(f.consumerID, second)) {
-		t.Fatalf("deleted profiles: %q", got)
+	if got := MissingProfiles(f.before); !reflect.DeepEqual(got, sortedStrings(f.consumerID, second)) {
+		t.Fatalf("missing profiles: %q", got)
 	}
 	_, err := ReadInstalledSnapshot(f.control)
-	if d := SnapshotDiagnosticFor(err); d.Code != "managed_file_missing" || d.Action != DeletedProfileAction {
+	if d := SnapshotDiagnosticFor(err); d.Code != "managed_file_missing" || d.Action != MissingProfileAction {
 		t.Fatalf("diagnostic: %+v", d)
 	}
 	// The primary-runtime MCP registration is never a recoverable profile: its
@@ -118,7 +118,7 @@ func TestOrphanDeletedProfilesRecoverOneByOne(t *testing.T) {
 func TestOrphanPartiallyDeletedProfileStillBlocks(t *testing.T) {
 	for _, survivor := range []string{"registration", "runtime-root", "payload"} {
 		t.Run(survivor, func(t *testing.T) {
-			f, second, _ := newDeletedProfilesFixture(t)
+			f, second, _ := newMissingProfilesFixture(t)
 			c := f.before.Consumers[second]
 			if err := os.RemoveAll(c.RuntimeRoot); err != nil {
 				t.Fatal(err)
@@ -138,8 +138,8 @@ func TestOrphanPartiallyDeletedProfileStillBlocks(t *testing.T) {
 			}
 			f.abandon(t, true)
 			images := orphanControlImages(t, f.control)
-			if got := DeletedProfiles(f.before); !reflect.DeepEqual(got, []string{f.consumerID}) {
-				t.Fatalf("surviving profile listed as deleted: %q", got)
+			if got := MissingProfiles(f.before); !reflect.DeepEqual(got, []string{f.consumerID}) {
+				t.Fatalf("surviving profile listed as missing: %q", got)
 			}
 			if _, err := RecoverOrphanConsumer(f.ctx, f.control, f.recoveryRequest()); err == nil {
 				t.Fatal("missing file of a surviving profile was tolerated")
@@ -147,6 +147,38 @@ func TestOrphanPartiallyDeletedProfileStillBlocks(t *testing.T) {
 			assertOrphanImages(t, images)
 		})
 	}
+}
+
+// On Windows claude-hooks records a registration inside its own cache. A cleaned
+// cache is restored by a reinstall: it is no profile and must keep blocking.
+func TestOrphanCleanedClaudeCacheIsNotMissingProfile(t *testing.T) {
+	f, _, _ := newMissingProfilesFixture(t)
+	cache := filepath.Join(f.root, "plugins", "cache", "claude-notifications-go", "claude-notifications-go", "1.51.9")
+	hooks := filepath.Join(cache, "hooks", "hooks.json")
+	executable := filepath.Join(cache, "bin", "claude-notifications-windows-amd64.exe")
+	for _, path := range []string{hooks, executable} {
+		orphanWrite(t, path, "inert cache payload")
+		identity, err := Fingerprint(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.before.Files[path] = identity
+	}
+	f.before.Consumers["claude-hooks"] = Consumer{RuntimeRoot: cache, Registration: hooks, Commands: []string{executable}}
+	f.saveLedger(t)
+	if err := os.RemoveAll(cache); err != nil {
+		t.Fatal(err)
+	}
+	f.abandon(t, true)
+	if got := MissingProfiles(f.before); !reflect.DeepEqual(got, []string{f.consumerID}) {
+		t.Fatalf("cleaned Claude cache listed as a profile: %q", got)
+	}
+	images := orphanControlImages(t, f.control)
+	_, err := RecoverOrphanConsumer(f.ctx, f.control, f.recoveryRequest())
+	if err == nil || !strings.Contains(err.Error(), cache) {
+		t.Fatalf("missing cache file did not block recovery: %v", err)
+	}
+	assertOrphanImages(t, images)
 }
 
 func sortedStrings(a, b string) []string {

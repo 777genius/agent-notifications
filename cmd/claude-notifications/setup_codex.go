@@ -63,6 +63,9 @@ func runSetupCodex(args []string) {
 		DryRun:     opts.dryRun,
 	})
 	if err != nil {
+		if !opts.dryRun {
+			err = explainMissingProfiles("", err)
+		}
 		fmt.Fprintf(os.Stderr, "setup-codex: %v\n", err)
 		var partial *codexsetup.InitializationError
 		if errors.As(err, &partial) {
