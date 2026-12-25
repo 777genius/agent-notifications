@@ -7,12 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- `claude-notifications internal-install-runtime --list-missing-profiles` lists recorded Codex profiles whose files are missing (deleted, or on an unmounted drive) and prints the exact recovery preview command for each one. It is read-only.
-
 ### Fixed
-- An installation that still records deleted Codex profiles (for example temporary ones under `/tmp`) can be recovered again. Several deleted profiles no longer block each other's recovery, and retained Gemini and current OpenCode registrations no longer refuse it. Files that still exist, and profiles that are only partly deleted, are still refused.
-- MCP `notify` and `notification_status`, `setup-notifications status`, `setup-codex` and a refused bootstrap, install or update now say when a missing profile is the cause and which command to run. A refused install keeps a copy of the new release in the user cache for that command, because the installed release may not have it yet.
 - Windows: fixes installs and updates failing with "managed input exceeds size limit" in 1.51.8 and 1.51.9. Those two releases still carry the old limit, so upgrade to the release that contains this fix. The official Windows executable grew past the installer's 32 MiB per-file limit, so the installer refused it and hooks stayed silent. The limit is now 64 MiB and is shared by the Claude, Gemini, OpenCode, Qoder and Linux callback installers. The release check now installs the real Windows and Linux main binaries before they are published. Older installers cannot replace or recover a file above 32 MiB ([#726](https://github.com/777genius/agent-notifications/issues/726)).
 - Windows: an existing installer lock file that only inherited a foreign write grant from a parent folder (for example a Codex sandbox group granted `Modify` and `DeleteChild` on `%USERPROFILE%\.claude`) no longer blocks an update. When the installer takes the lock for writing, it now restricts that empty lock file to the current user, SYSTEM and Administrators. Foreign write grants set explicitly on the lock are still refused, as are non-empty files, and read-only checks never change the file. The managed control directory itself is still refused while it carries a foreign write grant ([#709](https://github.com/777genius/agent-notifications/pull/709)).
 
