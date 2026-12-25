@@ -143,7 +143,7 @@ jobs:
           $binary = Join-Path $out 'claude-notifications-windows-amd64.exe'
           go build -tags windows_callback_asset -trimpath -ldflags='-s -w' -o $binary ./cmd/claude-notifications
           if ($LASTEXITCODE -ne 0) { throw 'stripped normal CLI build failed' }
-          if ((Get-Item -LiteralPath $binary).Length -gt 33554432) { throw 'managed input exceeds 32 MiB' }
+          if ((Get-Item -LiteralPath $binary).Length -gt 67108864) { throw 'managed input exceeds 64 MiB' }
           $proof = ./native/windows-callback/verify-embedded.ps1 -Executable $binary -Helper "$out\helper.exe" | ConvertFrom-Json
           $proof | Add-Member source $env:SOURCE_SHA
           $proof | ConvertTo-Json | Set-Content -LiteralPath "$out\manifest.json" -Encoding utf8NoBOM

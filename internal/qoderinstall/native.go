@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/777genius/agent-notifications/internal/installruntime"
+	"github.com/777genius/agent-notifications/internal/managedfile"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,7 +30,7 @@ func readDocument(path string) (document, error) {
 		return document{}, errors.New("symbolic link refused")
 	}
 	st, err := os.Lstat(path)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > 32<<20 {
+	if err != nil || !st.Mode().IsRegular() || st.Size() > managedfile.MaxBytes {
 		return document{}, errors.New("bounded regular file required")
 	}
 	data, err := os.ReadFile(path)

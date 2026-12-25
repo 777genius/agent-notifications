@@ -1,6 +1,10 @@
 package installruntime
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/777genius/agent-notifications/internal/managedfile"
+)
 
 const (
 	// Operator-editable control JSON shares the 64 KiB budget used by
@@ -9,7 +13,10 @@ const (
 	maxControlDocument = 64 * 1024
 	// Native helper hashing and recovery copies of managed files. This is a
 	// hard cap against unbounded ReadAll, not the JSON document budget.
-	maxManagedFile = 32 << 20
+	maxManagedFile = managedfile.MaxBytes
+	// Journal and ledger JSON keep their own cap: payloads above 1 MiB live in
+	// blobs, and installed older readers reject larger documents.
+	maxStateDocument = 32 << 20
 )
 
 // PathAnchor binds a staged destination's existing parents to their opened
