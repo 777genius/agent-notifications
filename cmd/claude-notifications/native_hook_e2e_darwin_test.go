@@ -5,6 +5,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,6 +125,57 @@ func assertNativeHookQuestion(t *testing.T, args []string, subtitle string) {
 	}
 	if strings.Contains(strings.Join(args, " "), "SECRET_") || strings.Contains(strings.Join(args, " "), "OLD_QUESTION") {
 		t.Fatalf("private options or stale transcript leaked: %q", args)
+	}
+}
+
+func TestCodexDesktopHookLeavesNativeNotificationsToApp(t *testing.T) {
+	f := newNativeHookFixture(t, true)
+	f.runHook(t, "codex", "Stop", map[string]any{
+		"session_id": nativeHookSession, "turn_id": "terminal-turn", "cwd": f.cwd,
+		"transcript_path": "/tmp/rollout.jsonl", "hook_event_name": "Stop",
+		"last_assistant_message": "Finished in terminal.",
+	})
+	if err := os.Remove(f.capture); err != nil {
+		t.Fatal(err)
+	}
+	received := make(chan struct{}, 3)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		received <- struct{}{}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	cfg := fmt.Sprintf(`{"notifications":{"desktop":{"enabled":true,"sound":false,"terminalBell":false},"webhook":{"enabled":true,"preset":"slack","url":%q},"suppressQuestionAfterAnyNotificationSeconds":0,"suppressQuestionAfterTaskCompleteSeconds":0}}`, srv.URL)
+	e2eWrite(t, filepath.Join(f.root, "config.json"), []byte(cfg))
+	f.env = append(f.env, "CODEX_INTERNAL_ORIGINATOR_OVERRIDE=Codex Desktop")
+	for _, event := range []string{"Stop", "PreToolUse", "PermissionRequest"} {
+		t.Run(event, func(t *testing.T) {
+			payload := map[string]any{
+				"session_id": nativeHookSession, "turn_id": "desktop-" + event, "cwd": f.cwd,
+				"transcript_path": "/tmp/rollout.jsonl", "hook_event_name": event,
+				"last_assistant_message": "Finished in desktop.", "tool_name": "request_user_input",
+				"tool_use_id": "call-" + event,
+				"tool_input":  map[string]any{"questions": []any{map[string]any{"question": "Proceed?"}}},
+			}
+			raw, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, f.binary, "handle-hook", event, "--product", "codex")
+			cmd.Dir, cmd.Env, cmd.Stdin = f.cwd, f.env, strings.NewReader(string(raw))
+			if output, err := cmd.CombinedOutput(); err != nil || len(output) != 0 {
+				t.Fatalf("hook wire contract: err=%v output=%q", err, output)
+			}
+			if _, err := os.Stat(f.capture); !os.IsNotExist(err) {
+				t.Fatalf("plugin desktop notification launched or capture check failed: %v", err)
+			}
+			select {
+			case <-received:
+			case <-time.After(3 * time.Second):
+				t.Fatal("configured webhook did not receive the event")
+			}
+		})
 	}
 }
 
