@@ -63,9 +63,14 @@ type Options struct {
 	CloseResources func() error
 }
 
+// Shared by the server instructions and the notify description: the app already
+// alerts there, so an unrequested banner would be a duplicate.
+const codexDesktopRule = "In Codex Desktop, leave notifications to the app unless the user explicitly requests an additional Agent Notifications alert. "
+
 // Clients that defer tool schemas show only tool names, so the server states
 // when to reach for notify. It must stay consistent with the tool description.
-const serverInstructions = "Use the notify tool during ongoing work to reach a user who may be away: when you are blocked or need their attention, or when a long task passes a meaningful milestone. Use it also for alerts the user asked for. Leave routine completion to lifecycle hooks unless they are known to be off or the user asks for a separate alert, and do not duplicate a native question or approval prompt. Check notification_status before choosing navigation."
+const serverInstructions = "Use the notify tool during ongoing work to reach a user who may be away: when you are blocked or need their attention, or when a long task passes a meaningful milestone. Use it also for alerts the user asked for. Leave routine completion to lifecycle hooks unless they are known to be off or the user asks for a separate alert, and do not duplicate a native question or approval prompt. " +
+	codexDesktopRule + "Check notification_status before choosing navigation."
 
 // Run owns the supplied I/O. Close must unblock both Read and Write. Caller
 // cancellation (including a signal-derived context), EOF and framing failure
@@ -127,7 +132,7 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 		"Leave routine task/turn completion to automatic notifications, including ordinary 'notify me when done' requests; do not relabel completion as progress/attention. " +
 		"Outside Codex Desktop, send completion only if hooks are known disabled/unavailable or the user explicitly requests an additional separate alert. " +
 		"Unknown hook state is not absence; notification_status does not report hook state. Do not duplicate a question/approval event covered by a known hook. " +
-		"In Codex Desktop, leave notifications to the app unless the user explicitly requests an additional Agent Notifications alert. " +
+		codexDesktopRule +
 		"Do not relabel a native question or approval prompt as a blocker, milestone, progress or info; only an explicit request for an additional separate alert permits a duplicate. " +
 		"Unknown native settings/delivery do not justify a fallback; notification_status does not report them. " +
 		"Check notification_status before choosing navigation. " +
