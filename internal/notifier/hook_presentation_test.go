@@ -82,9 +82,9 @@ func TestSendDesktopUsesStructuredHookPresentation(t *testing.T) {
 		name, label, wantBody string
 		show                  bool
 	}{
-		{"native", "SDK | · release", "SDK | [release] · sandbox\nUse the new installer?", true},
+		{"native", "SDK | [release]", "SDK | [release] · sandbox\nUse the new installer?", true},
 		{"generated fallback", "bold 00000000", "bold 00000000 · sandbox\nUse the new installer?", true},
-		{"hidden", "SDK | · release", "sandbox\nUse the new installer?", false},
+		{"hidden", "SDK | [release]", "sandbox\nUse the new installer?", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg.Notifications.Desktop.ShowSessionLabel = &tc.show
