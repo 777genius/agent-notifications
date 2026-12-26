@@ -122,20 +122,32 @@ func orphanRetainedPaths(root string, l Ledger, id string, c Consumer) ([]string
 		return append(paths, c.Commands[0]), nil
 	}
 	if id == geminiConsumer {
-		if len(c.Commands) != 6 || !orphanGeminiBinding.MatchString(c.Commands[5]) || c.Registration != filepath.Join(root, "gemini-receipt.json") ||
+		if len(c.Commands) != 6 || !orphanHexBinding.MatchString(c.Commands[5]) || c.Registration != filepath.Join(root, "gemini-receipt.json") ||
 			!reflect.DeepEqual(c.Commands, []string{orphanRootSender(c.RuntimeRoot), "gemini-event", "--control-root", root, "--binding", c.Commands[5]}) ||
 			!orphanOwnedExecutable(l, c.RuntimeRoot, c.Commands[0]) {
 			return nil, fmt.Errorf("unsupported Gemini references")
 		}
 		return append(paths, c.Commands[0]), nil
 	}
+	if id == qoderConsumer {
+		// Qoder records its executable and an opaque binding, not two paths. Its
+		// remaining state is the owned receipt and the UAP root beside control.
+		receipt := filepath.Join(root, "qoder-receipt.json")
+		if len(c.Commands) != 2 || !orphanHexBinding.MatchString(c.Commands[1]) || c.OpenCode != nil || c.Registration != receipt ||
+			!meaningfulOrphanIdentity(l.Files[receipt]) || l.Files[receipt].Link != "" ||
+			c.Commands[0] != orphanRootSender(c.RuntimeRoot) || !orphanOwnedExecutable(l, c.RuntimeRoot, c.Commands[0]) {
+			return nil, fmt.Errorf("unsupported Qoder references")
+		}
+		return append(paths, c.Commands[0], filepath.Join(filepath.Dir(root), "uap", "qoder")), nil
+	}
 	commands, err := orphanCommandPaths(id, c)
 	return append(paths, commands...), err
 }
 
 const geminiConsumer = "gemini-notifications"
+const qoderConsumer = "qoder-notifications"
 
-var orphanGeminiBinding = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var orphanHexBinding = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // orphanRootSender is the fixed root-level sender used by argv registrations.
 func orphanRootSender(runtimeRoot string) string {

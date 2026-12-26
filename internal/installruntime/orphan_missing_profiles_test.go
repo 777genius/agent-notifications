@@ -181,6 +181,91 @@ func TestOrphanCleanedClaudeCacheIsNotMissingProfile(t *testing.T) {
 	assertOrphanImages(t, images)
 }
 
+// Qoder records its executable and a random binding. The binding is no path and
+// must not block recovery, while any other shape or a shared reference must.
+func TestOrphanRetainedQoder(t *testing.T) {
+	for _, damage := range []string{"", "binding", "extra-command", "executable-outside-runtime", "executable-unowned", "registration", "receipt-unowned", "receipt-edited", "shared-runtime", "shared-uap-root"} {
+		t.Run("damage="+damage, func(t *testing.T) {
+			f := newRetainedConsumersFixture(t)
+			receipt := filepath.Join(f.control, "qoder-receipt.json")
+			orphanWrite(t, receipt, "inert receipt")
+			identity, err := Fingerprint(receipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.before.Files[receipt] = identity
+			sender := f.before.Consumers[openCodeConsumer].Commands[0]
+			c := Consumer{RuntimeRoot: f.primary, Registration: receipt, Commands: []string{sender, strings.Repeat("ab", 16)}}
+			switch damage {
+			case "binding":
+				c.Commands[1] = f.runtime
+			case "extra-command":
+				c.Commands = append(c.Commands, f.runtime)
+			case "executable-outside-runtime":
+				c.Commands[0] = f.orphanPaths[0]
+			case "executable-unowned":
+				c.RuntimeRoot = filepath.Join(f.root, "other-runtime")
+				c.Commands[0] = orphanRootSender(c.RuntimeRoot)
+			case "registration":
+				c.Registration = f.registration
+			case "receipt-unowned":
+				delete(f.before.Files, receipt)
+			case "receipt-edited":
+				orphanWrite(t, receipt, "edited receipt")
+			case "shared-runtime":
+				c.RuntimeRoot = f.runtime
+			}
+			f.before.Consumers[qoderConsumer] = c
+			f.saveLedger(t)
+			f.abandon(t, true)
+			if damage == "shared-uap-root" {
+				// Pure selection: a profile runtime inside Qoder's UAP state.
+				l, req := cloneOrphanLedger(f.before), f.recoveryRequest()
+				moved := filepath.Join(filepath.Dir(f.control), "uap", "qoder", "profile", codexcommand.InstallDirName)
+				hooks := filepath.Join(filepath.Dir(moved), "hooks.json")
+				delete(l.Consumers, req.ConsumerID)
+				req.ConsumerID, req.RuntimeRoot = "codex:"+hooks, moved
+				req.Consumer = Consumer{RuntimeRoot: moved, Registration: hooks, Commands: codexcommand.Commands(moved)}
+				l.Consumers[req.ConsumerID] = req.Consumer
+				l.Files[filepath.Join(moved, "bin", "codex-hook-wrapper.sh")] = identity
+				if _, _, err := orphanSelection(f.control, l, req); err == nil || !strings.Contains(err.Error(), "retained reference overlaps") {
+					t.Fatalf("Qoder UAP state overlap admitted: %v", err)
+				}
+				delete(l.Consumers, qoderConsumer)
+				if _, _, err := orphanSelection(f.control, l, req); err != nil {
+					t.Fatalf("selection refused for another reason: %v", err)
+				}
+				return
+			}
+			images := orphanControlImages(t, f.control)
+			req := f.recoveryRequest()
+			p, err := PreviewOrphanConsumer(f.control, req)
+			assertOrphanImages(t, images)
+			if damage != "" {
+				if err == nil || p.Admissible {
+					t.Fatalf("unsafe preview admitted: %+v", p)
+				}
+				if _, err := RecoverOrphanConsumer(f.ctx, f.control, req); err == nil {
+					t.Fatal("unsafe recovery admitted")
+				}
+				assertOrphanImages(t, images)
+				return
+			}
+			if err != nil || !p.Admissible || !reflect.DeepEqual(p.SelectedPaths, f.orphanPaths) {
+				t.Fatalf("retained Qoder blocked recovery: %+v %v", p, err)
+			}
+			after, err := RecoverOrphanConsumer(f.ctx, f.control, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOrphanDelta(t, f, after, false)
+			if !reflect.DeepEqual(after.Consumers[qoderConsumer], c) || after.Files[receipt] != identity {
+				t.Fatal("Qoder ownership changed")
+			}
+		})
+	}
+}
+
 func sortedStrings(a, b string) []string {
 	if a > b {
 		a, b = b, a
