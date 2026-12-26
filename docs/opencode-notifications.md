@@ -2,7 +2,7 @@
 
 Agent Notifications adds a global OpenCode plugin for **root-session completion,
 questions, permission requests and terminal errors**. Desktop completion uses
-`✅ [Native session title]` when available, and questions show their actual text
+`✅ Native session title` when available, and questions show their actual text
 as `❓ Actual question?` with the session title as context. macOS uses a native
 subtitle; Linux and Windows include that context above the body. Missing context
 falls back to generic OpenCode copy. Alerts remain silent by default;

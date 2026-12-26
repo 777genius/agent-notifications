@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Desktop notification titles no longer put the session name in square brackets: `✅ name`, `📋 Plan · name`. Webhook messages are unchanged.
+
 ### Fixed
 - Codex Desktop: the MCP server instructions now also tell agents to leave notifications to the app unless you ask for an extra alert.
 - A retained Qoder registration no longer blocks recovery of an installation that records missing Codex profiles.
