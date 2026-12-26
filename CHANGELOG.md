@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.51.11] - 2026-12-26
+
 ### Changed
 - Desktop notification titles no longer put the session name in square brackets: `✅ name`, `📋 Plan · name`. Webhook messages are unchanged.
 
