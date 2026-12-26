@@ -247,7 +247,7 @@ func TestNativeHookE2EClaudeCompletionTitle(t *testing.T) {
 		"session_title": "Понятные уведомления", "last_assistant_message": "Completed the notification change.",
 	})
 	for flag, want := range map[string]string{
-		"-title": "✅ [Понятные уведомления]", "-subtitle": "sandbox-project",
+		"-title": "✅ Понятные уведомления", "-subtitle": "sandbox-project",
 		"-message": "Completed the notification change.", "-threadID": nativeHookSession,
 	} {
 		var got string
