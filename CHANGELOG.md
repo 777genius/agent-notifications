@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Codex Desktop: the MCP server instructions now also tell agents to leave notifications to the app unless you ask for an extra alert.
+- A retained Qoder registration no longer blocks recovery of an installation that records missing Codex profiles.
+- Windows: clicking a tmux or psmux notification no longer searches past Explorer for the terminal, where a reused process ID could raise an unrelated window.
+
 ## [1.51.10] - 2026-12-25
 
 ### Added
