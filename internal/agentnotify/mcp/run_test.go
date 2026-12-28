@@ -315,3 +315,19 @@ func TestSDKStatusIdentityScopes(t *testing.T) {
 		t.Fatalf("invalid origin: %s", got)
 	}
 }
+
+func TestSDKOmittedNavigationWithoutSessionSupport(t *testing.T) {
+	var seen []notification.Navigation
+	session, ctx := sdkFixtureKind(t, backendFunc(func(_ context.Context, p agentnotify.Payload, _ origin.Context, _ notification.Deadline) agentnotify.Receipt {
+		seen = append(seen, p.Navigation)
+		return agentnotify.Receipt{Status: "submitted"}
+	}), "claude")
+	r, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "notify", Arguments: map[string]any{"title": "t", "body": "b", "category": "info"}})
+	if err != nil || r.IsError || len(seen) != 1 || seen[0] != notification.None {
+		t.Fatalf("omitted navigation: %v %v %v", r, err, seen)
+	}
+	r, err = session.CallTool(ctx, &sdk.CallToolParams{Name: "notify", Arguments: map[string]any{"title": "t", "body": "b", "category": "info", "navigation": "required"}})
+	if err != nil || !r.IsError || len(seen) != 1 || !strings.Contains(r.Content[0].(*sdk.TextContent).Text, `"session_unavailable"`) {
+		t.Fatalf("explicit required downgraded: %v %v", r, err)
+	}
+}
