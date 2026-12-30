@@ -28,7 +28,7 @@ func TestDisplayContextIsDesktopOnlyAndRespectsLabels(t *testing.T) {
 		name, kind, title, subtitle string
 		labels                      bool
 	}{
-		{"completion", "turn_idle_verified", "✅ [Installer work]", "", true},
+		{"completion", "turn_idle_verified", "✅ Installer work", "", true},
 		{"question", "question_asked", "❓ Use the new installer?", "Installer work", true},
 		{"hidden completion", "turn_idle_verified", "OpenCode", "", false},
 		{"hidden question", "question_asked", "❓ Use the new installer?", "", false},

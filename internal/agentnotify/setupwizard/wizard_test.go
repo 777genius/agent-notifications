@@ -7823,7 +7823,7 @@ func TestWizardCodexUninstallAttestsFromEmptyPluginList(t *testing.T) {
 func writeCodexListStub(t *testing.T, dir, listJSON string) string {
 	t.Helper()
 	src := filepath.Join(dir, "codex-stub.go")
-	code := fmt.Sprintf("package main\nimport (\"encoding/json\"; \"fmt\"; \"os\"; \"strings\")\nfunc main() {\n\tif strings.Join(os.Args[1:], \" \") == \"plugin list --json\" {\n\t\tfmt.Println(%s)\n\t\treturn\n\t}\n\tif len(os.Args) >= 3 && os.Args[1] == \"plugin\" && os.Args[2] == \"remove\" {\n\t\tjson.NewEncoder(os.Stdout).Encode(map[string]any{\"ok\": true})\n\t\treturn\n\t}\n\tos.Exit(1)\n}\n", strconv.Quote(listJSON))
+	code := fmt.Sprintf("package main\nimport (\"encoding/json\"; \"fmt\"; \"os\"; \"strings\")\nfunc main() {\n\tlist := strings.Join(os.Args[1:], \" \") == \"plugin list --json\" || len(os.Args) == 6 && strings.Join(os.Args[1:4], \" \") == \"plugin list --marketplace\" && os.Args[5] == \"--json\"\n\tif list {\n\t\tfmt.Println(%s)\n\t\treturn\n\t}\n\tif len(os.Args) >= 3 && os.Args[1] == \"plugin\" && os.Args[2] == \"remove\" {\n\t\tjson.NewEncoder(os.Stdout).Encode(map[string]any{\"ok\": true})\n\t\treturn\n\t}\n\tos.Exit(1)\n}\n", strconv.Quote(listJSON))
 	if err := os.WriteFile(src, []byte(code), 0600); err != nil {
 		t.Fatal(err)
 	}

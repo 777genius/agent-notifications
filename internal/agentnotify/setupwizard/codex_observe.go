@@ -47,7 +47,13 @@ func observeCodexPluginList(ctx context.Context, executable, codexHome, expected
 	if expectedSpec == "" {
 		return codexListUnknown, nil
 	}
-	body, ok := runCodexPluginJSON(ctx, executable, codexHome, "plugin", "list", "--json")
+	// An unfiltered listing also queries remote marketplaces and can exceed the
+	// subprocess budget, so ask only for the marketplace that owns the spec.
+	_, marketplace, found := strings.Cut(expectedSpec, "@")
+	if !found || marketplace == "" {
+		return codexListUnknown, nil
+	}
+	body, ok := runCodexPluginJSON(ctx, executable, codexHome, "plugin", "list", "--marketplace", marketplace, "--json")
 	if !ok {
 		return codexListUnknown, nil
 	}

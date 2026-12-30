@@ -795,7 +795,7 @@ func cursorCodexShim(t *testing.T, f cursorFixture) (string, string) {
 	shim := filepath.Join(filepath.Dir(f.pkg), "TEST-codex-cli")
 	cursorWrite(t, shim, []byte(fmt.Sprintf(`#!/bin/sh
 case "$*" in
-  'plugin list --json')
+  'plugin list --json'|'plugin list --marketplace %s --json')
     if [ -f "$CODEX_HOME/TEST-listed.json" ]; then cat "$CODEX_HOME/TEST-listed.json"; else printf '%%s\n' '{"installed":[]}'; fi ;;
   'plugin add '*)
     printf '%%s\n' '%s' > "$CODEX_HOME/TEST-listed.json"
@@ -806,7 +806,7 @@ case "$*" in
   'plugin marketplace update '*) printf '%%s\n' '{"ok":true}' ;;
   *) exit 1 ;;
 esac
-`, listing, marketplace, marketplace)), 0700)
+`, marketplace, listing, marketplace, marketplace)), 0700)
 	return profile, shim
 }
 

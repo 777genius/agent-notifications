@@ -36,17 +36,17 @@ func recordedNotify(t *testing.T, app string, replaces uint32, icon, title, body
 
 func TestReceiverControlledDesktopPresentation(t *testing.T) {
 	cases := []struct{ name, title, body string }{
-		{"completion_session_label", "✅ [TEST completion]", "Task completed"},
-		{"manual_compaction", "✅ [TEST manual compaction]", "Task completed"},
-		{"foreground_parent", "✅ [TEST actual tool child]", "Task completed"},
-		{"scope_root", "✅ [TEST scope root]", "Task completed"},
-		{"fork_root", "✅ [TEST scope root (fork #1)]", "Task completed"},
-		{"retry", "✅ [P0 terminal retry]", "Task completed"},
-		{"question_optional_text_absent", "❓ Question [TEST form]", "OpenCode asked a question"},
+		{"completion_session_label", "✅ TEST completion", "Task completed"},
+		{"manual_compaction", "✅ TEST manual compaction", "Task completed"},
+		{"foreground_parent", "✅ TEST actual tool child", "Task completed"},
+		{"scope_root", "✅ TEST scope root", "Task completed"},
+		{"fork_root", "✅ TEST scope root (fork #1)", "Task completed"},
+		{"retry", "✅ P0 terminal retry", "Task completed"},
+		{"question_optional_text_absent", "❓ Question · TEST form", "OpenCode asked a question"},
 		{"question_with_label", "❓ P0 test choice?", "TEST form\nP0 test choice?"},
 		{"question_without_label", "❓ P0 test choice?", "P0 test choice?"},
-		{"permission_label", "OpenCode [TEST permission]", "OpenCode requested permission"},
-		{"error_label", "OpenCode [TEST error]", "An error needs your attention"},
+		{"permission_label", "OpenCode · TEST permission", "OpenCode requested permission"},
+		{"error_label", "OpenCode · TEST error", "An error needs your attention"},
 		{"fallback_completion", "OpenCode", "Task completed"},
 		{"fallback_question", "OpenCode", "OpenCode asked a question"},
 		{"fallback_permission", "OpenCode", "OpenCode requested permission"},
@@ -65,14 +65,14 @@ func TestReceiverControlledDesktopPresentation(t *testing.T) {
 func TestReceiverRejectsUnexpectedPresentationAndCoreFields(t *testing.T) {
 	cases := []struct {
 		name, app, icon, title, body string
-		replaces                    uint32
-		actions                     []string
-		hints                       map[string]dbus.Variant
-		expiry                      int32
+		replaces                     uint32
+		actions                      []string
+		hints                        map[string]dbus.Variant
+		expiry                       int32
 	}{
-		{name: "unknown_title", title: "✅ [PRIVATE_unknown]"},
+		{name: "unknown_title", title: "✅ PRIVATE_unknown"},
 		{name: "unknown_body", body: "PRIVATE_unknown"},
-		{name: "wrong_title_body_pair", title: "OpenCode [TEST permission]"},
+		{name: "wrong_title_body_pair", title: "OpenCode · TEST permission"},
 		{name: "unknown_question", title: "❓ PRIVATE_unknown", body: "PRIVATE_unknown"},
 		{name: "wrong_application", app: "foreign"},
 		{name: "replacement", replaces: 1},
@@ -91,7 +91,7 @@ func TestReceiverRejectsUnexpectedPresentationAndCoreFields(t *testing.T) {
 				c.app = "agent-notifications"
 			}
 			if c.title == "" {
-				c.title = "✅ [TEST completion]"
+				c.title = "✅ TEST completion"
 			}
 			if c.body == "" {
 				c.body = "Task completed"

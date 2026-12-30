@@ -132,7 +132,26 @@ func applyCodexHooks(ctx context.Context, req Request, reservation *installrunti
 		// Retiring stale consumer metadata alone does not remove a live hook.
 		target.Outcome, target.Reason = "unchanged", "already_absent"
 	}
+	if err == nil && !remove {
+		trustCodexHooks(ctx, req, result, &target)
+	}
 	return target, err
+}
+
+// CodexTrustManualWarning marks that Codex hooks could not be trusted automatically.
+const CodexTrustManualWarning = "codex_hooks_trust_manual: review the entries once in Codex /hooks"
+
+// trustCodexHooks pre-trusts this plugin's own hooks through Codex itself. A
+// failure is not fatal: the hooks stay registered and /hooks remains the manual path.
+func trustCodexHooks(ctx context.Context, req Request, result codexsetup.Result, target *TargetResult) {
+	executable := clientExecutable(req, portable.Codex)
+	if !explicitAbs(executable) {
+		target.Warnings = append(target.Warnings, CodexTrustManualWarning)
+		return
+	}
+	if _, err := codexsetup.TrustManagedHooks(ctx, executable, result.CodexHome, result.InstallDir); err != nil {
+		target.Warnings = append(target.Warnings, CodexTrustManualWarning)
+	}
 }
 
 func codexHooksTarget(result codexsetup.Result, err error) (TargetResult, error) {

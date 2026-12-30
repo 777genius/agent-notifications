@@ -4,6 +4,7 @@ package winfocus
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ var (
 	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
 	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
 	procGetWindow                = user32.NewProc("GetWindow")
+	procGetShellWindow           = user32.NewProc("GetShellWindow")
 	procGetWindowTextW           = user32.NewProc("GetWindowTextW")
 	procGetWindowTextLengthW     = user32.NewProc("GetWindowTextLengthW")
 	procShowWindow               = user32.NewProc("ShowWindow")
@@ -51,10 +53,12 @@ type winInfo struct {
 }
 
 // parentMap returns a child-PID -> parent-PID table for all running processes,
-// plus the set of explorer.exe (Windows shell) PIDs.
+// plus the shell PIDs where an ancestor walk stops: the desktop's process and
+// every explorer.exe. They host no terminal, and the PID of their own parent,
+// long gone, may belong to an unrelated app by now.
 func parentMap() (map[uint32]uint32, map[uint32]bool) {
 	out := map[uint32]uint32{}
-	shell := map[uint32]bool{}
+	shell := map[uint32]bool{DesktopPID(): true}
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return out, shell
@@ -78,11 +82,21 @@ func parentMap() (map[uint32]uint32, map[uint32]bool) {
 	return out, shell
 }
 
+// DesktopPID returns the process that owns the desktop (Explorer), or 0 if this
+// session has no desktop.
+func DesktopPID() uint32 {
+	shell, _, _ := procGetShellWindow.Call()
+	return pidForWindow(shell)
+}
+
 // enumTopLevelWindows snapshots every visible, owner-less top-level window with
 // its owning PID and title. EnumWindows only walks top-level windows; the
 // owner-less filter drops tool windows and dialogs, keeping main app windows.
+// The desktop, the taskbar and the folder windows of the same process are never
+// a terminal, so they are dropped too.
 func enumTopLevelWindows() []winInfo {
 	var list []winInfo
+	desktopPID := DesktopPID()
 	cb := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
 		if v, _, _ := procIsWindowVisible.Call(hwnd); v == 0 {
 			return 1 // keep enumerating
@@ -92,6 +106,9 @@ func enumTopLevelWindows() []winInfo {
 		}
 		var pid uint32
 		procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		if pid == desktopPID {
+			return 1
+		}
 		list = append(list, winInfo{hwnd: hwnd, pid: pid, title: windowText(hwnd)})
 		return 1
 	})
@@ -213,7 +230,7 @@ func captureFocusContext(cwd, warpURL string) (FocusContext, bool) {
 	}
 
 	pid := windows.GetCurrentProcessId()
-	if hwnd, owner := ancestorWindow(pid, parents, shell, func(p uint32) uintptr {
+	if hwnd, owner := nearestAncestorWindow(pid, parents, shell, func(p uint32) uintptr {
 		return windowForPID(list, p, folder, fg)
 	}); hwnd != 0 {
 		ctx.HWND = int64(hwnd)
@@ -238,7 +255,9 @@ func resolveWindow(ctx FocusContext) uintptr {
 
 	if ctx.HWND != 0 {
 		hwnd := uintptr(ctx.HWND)
-		if isWindow(hwnd) && (ctx.PID == 0 || pidForWindow(hwnd) == ctx.PID) {
+		pid := pidForWindow(hwnd)
+		// A toast from an older version may have stored a window of the desktop's process.
+		if isWindow(hwnd) && (ctx.PID == 0 || pid == ctx.PID) && pid != DesktopPID() {
 			return hwnd
 		}
 	}
@@ -266,18 +285,39 @@ func HideConsole() {
 }
 
 // Focus raises the terminal window described by ctx to the foreground.
+// A Warp link owns activation when present; tmux switching applies otherwise.
 func Focus(ctx FocusContext) error {
 	if url := warpfocus.Normalize(ctx.WarpURL); url != "" {
 		if err := warpfocus.Open(url); err == nil {
 			return nil
 		}
 	}
-	hwnd := resolveWindow(ctx)
+	clientPID, tmuxErr := focusTmux(context.Background(), ctx.TmuxTarget, ctx.TmuxPane, ctx.TmuxServer)
+	hwnd := ancestorWindow(clientPID, ctx.Folder, uintptr(ctx.HWND))
 	if hwnd == 0 {
-		return fmt.Errorf("winfocus: no matching window for %+v", ctx)
+		hwnd = resolveWindow(ctx)
+	}
+	if hwnd == 0 {
+		return errors.Join(tmuxErr, fmt.Errorf("winfocus: no matching window for %+v", ctx))
 	}
 	forceForeground(hwnd)
-	return nil
+	return tmuxErr
+}
+
+// ancestorWindow returns the window of pid or its nearest windowed ancestor,
+// e.g. the terminal hosting a tmux client; folder and hint pick among a
+// process's windows the same way capture does. Like capture, it stops at the
+// desktop's process, whose recorded parent PID may belong to an unrelated app.
+func ancestorWindow(pid uint32, folder string, hint uintptr) uintptr {
+	if pid == 0 {
+		return 0
+	}
+	list := enumTopLevelWindows()
+	parents, shell := parentMap()
+	hwnd, _ := nearestAncestorWindow(pid, parents, shell, func(p uint32) uintptr {
+		return windowForPID(list, p, folder, hint)
+	})
+	return hwnd
 }
 
 // forceForeground raises hwnd, defeating Windows' foreground-stealing lock by

@@ -4,8 +4,12 @@ package winfocus
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestFocusHandlerExecutablePrefersSibling(t *testing.T) {
@@ -70,5 +74,47 @@ func TestWindowForPIDFallsBackToFirstTitledWindow(t *testing.T) {
 	got := windowForPID(list, pid, "", 0)
 	if got != 21 {
 		t.Errorf("windowForPID = %d, want 21 (first titled window)", got)
+	}
+}
+
+// Explorer owns the desktop and is an ancestor of every session started from it.
+// This child of Explorer has no window, so only the folder is left to go by.
+func TestCaptureFocusContextIgnoresDesktop(t *testing.T) {
+	const childEnv = "WINFOCUS_TEST_EXPLORER_CHILD"
+	if os.Getenv(childEnv) != "" {
+		want := FocusContext{Folder: "project-a"}
+		if got, _ := captureFocusContext(`C:\src\project-a`, ""); got != want {
+			t.Fatalf("captured %+v, want %+v", got, want)
+		}
+		return
+	}
+
+	pid := DesktopPID()
+	if pid == 0 {
+		t.Skip("this session has no desktop")
+	}
+	explorer, err := windows.OpenProcess(windows.PROCESS_CREATE_PROCESS|windows.PROCESS_DUP_HANDLE, false, pid)
+	if err != nil {
+		t.Skipf("cannot start a child of Explorer: %v", err)
+	}
+	defer windows.CloseHandle(explorer)
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCaptureFocusContextIgnoresDesktop$")
+	cmd.Env = append(os.Environ(), childEnv+"=1")
+	cmd.SysProcAttr = &syscall.SysProcAttr{ParentProcess: syscall.Handle(explorer), CreationFlags: windows.CREATE_NO_WINDOW}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// A toast shown by an older version may still carry the desktop as its target.
+func TestResolveWindowIgnoresStoredDesktop(t *testing.T) {
+	shell, _, _ := procGetShellWindow.Call()
+	if shell == 0 {
+		t.Skip("this session has no desktop")
+	}
+	ctx := FocusContext{HWND: int64(shell), PID: DesktopPID()}
+	if got := resolveWindow(ctx); got != 0 {
+		t.Fatalf("resolveWindow = %#x, want no window for the desktop %#x", got, shell)
 	}
 }

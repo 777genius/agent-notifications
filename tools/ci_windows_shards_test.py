@@ -67,7 +67,10 @@ class WindowsShards(unittest.TestCase):
             text = job(name)
             self.assertIn('needs: scope', text)
             self.assertIn('runs-on: windows-latest', text)
-            self.assertIn("go: ['1.25', '1.26']", text)
+            self.assertIn("go: ['1.26', '1.27']", text)
+            self.assertIn("- {go: '1.26', go-version: '1.26.12'}", text)
+            self.assertIn("- {go: '1.27', go-version: '1.27'}", text)
+            self.assertIn('go-version: ${{ matrix.go-version }}', text)
             self.assertIn('fail-fast: false', text)
             self.assertIn('timeout-minutes: 45', text)
             self.assertNotIn('continue-on-error:', text)
@@ -86,7 +89,7 @@ class WindowsShards(unittest.TestCase):
     def test_receipt_requires_all_new_native_shards_and_latest_retry_success(self):
         keys, evidence, names = CONTRACTS['ci-windows.yml']
         self.assertEqual(keys, ('go-tests', 'installer-native', 'test'))
-        expected = {name + ' (' + version + ')' for version in ['1.25', '1.26']
+        expected = {name + ' (' + version + ')' for version in ['1.26', '1.27']
                     for name in ['Windows Go tests', 'Windows installers and native E2E', 'Test on Windows']}
         self.assertEqual(set(names), expected)
         text = job('native-input-evidence')

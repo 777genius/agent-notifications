@@ -15,9 +15,9 @@ from ci_release_scope import SHA, equivalent_source, equivalent_tree, git
 
 CONTRACTS = {
     'ci-macos.yml': (('test', 'swift-test'), 'Native input evidence (macOS)',
-                     ('Test on macOS (1.25)', 'Test on macOS (1.26)', 'Swift notifier tests')),
+                     ('Test on macOS (1.26)', 'Test on macOS (1.27)', 'Swift notifier tests')),
     'ci-windows.yml': (('go-tests', 'installer-native', 'test'), 'Native input evidence (Windows)',
-                       tuple(name + ' (' + version + ')' for version in ('1.25', '1.26')
+                       tuple(name + ' (' + version + ')' for version in ('1.26', '1.27')
                              for name in ('Windows Go tests', 'Windows installers and native E2E', 'Test on Windows'))),
     'install-recovery-e2e.yml': (('recovery',), 'Native input evidence (recovery)',
                                ('Offline recovery (ubuntu-latest, native Go 1.26)',
@@ -25,9 +25,9 @@ CONTRACTS = {
     'ci-ubuntu.yml': (('go-tests', 'installer-native', 'cursor-physical', 'opencode-plugin', 'lint', 'btrfs-setup', 'test'),
                       'Native input evidence (Ubuntu)',
                       tuple('Ubuntu Go tests (' + version + ', ' + shard + ')'
-                            for version in ('1.25', '1.26') for shard in ('cmd-setup', 'cmd-other', 'packages', 'cursorevent')) +
-                      tuple('Ubuntu installers and native E2E (' + version + ')' for version in ('1.25', '1.26')) +
-                      ('Cursor physical Ubuntu qualification (1.26)', 'Test on Ubuntu (1.25)', 'Test on Ubuntu (1.26)', 'OpenCode plugin bundle', 'Lint', 'Native Btrfs setup ownership E2E')),
+                            for version in ('1.26', '1.27') for shard in ('cmd-setup', 'cmd-other', 'packages', 'cursorevent')) +
+                      tuple('Ubuntu installers and native E2E (' + version + ')' for version in ('1.26', '1.27')) +
+                      ('Cursor physical Ubuntu qualification (1.26)', 'Test on Ubuntu (1.26)', 'Test on Ubuntu (1.27)', 'OpenCode plugin bundle', 'Lint', 'Native Btrfs setup ownership E2E')),
 }
 
 

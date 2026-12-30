@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/777genius/agent-notifications/internal/managedfile"
 	"github.com/777genius/agent-notifications/internal/notification"
 )
 
@@ -32,7 +33,7 @@ func RegistrationBytes(s Snapshot, b notification.LinuxBinding) ([]byte, []byte,
 	return desktop, service, nil
 }
 func CheckInstallation(b notification.LinuxBinding, s Snapshot) error {
-	reader, e := ReadOwned(s.Reader, 32<<20)
+	reader, e := ReadOwned(s.Reader, managedfile.MaxBytes)
 	if e != nil || Digest(reader) != s.ReaderSHA256 {
 		return ErrUnavailable
 	}

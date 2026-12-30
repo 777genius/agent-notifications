@@ -22,7 +22,7 @@ func TestHookPresentationLiteralNativeTitleAndQuestion(t *testing.T) {
 		t.Fatalf("question presentation = %+v", question)
 	}
 	complete := hookPresentation(analyzer.StatusTaskComplete, content, "✅ Completed", true)
-	if complete.Title != "✅ [Fix [SDK] | installer]" || complete.Subtitle != "feat/very-long-branch · agent-notifications" {
+	if complete.Title != "✅ Fix [SDK] | installer" || complete.Subtitle != "feat/very-long-branch · agent-notifications" {
 		t.Fatalf("completion presentation = %+v", complete)
 	}
 	for _, status := range []analyzer.Status{analyzer.StatusQuestion, analyzer.StatusTaskComplete} {
@@ -40,7 +40,7 @@ func TestHookPresentationQuestionStatusTitles(t *testing.T) {
 		{"Question", "Restart Codex?", "Restart Codex?"},
 		{"", "Restart Codex?", "Restart Codex?"},
 		{"Action required", "Restart Codex?", "Action required: Restart Codex?"},
-		{"❓ Question", "", "❓ Question [Installer]"},
+		{"❓ Question", "", "❓ Question · Installer"},
 	} {
 		got := hookPresentation(analyzer.StatusQuestion, HookPresentation{
 			SessionName: "Installer", Question: tc.question,
@@ -111,12 +111,12 @@ func TestCompletionSessionLabelTitles(t *testing.T) {
 		status                   analyzer.Status
 		show                     bool
 	}{
-		{"default", "✅ Completed", "Понятные уведомления", "✅ [Понятные уведомления]", analyzer.StatusTaskComplete, true},
-		{"custom", "✅ Shipped", "Session", "✅ Shipped [Session]", analyzer.StatusTaskComplete, true},
-		{"custom near default", "✅ Completed!", "Session", "✅ Completed! [Session]", analyzer.StatusTaskComplete, true},
+		{"default", "✅ Completed", "Понятные уведомления", "✅ Понятные уведомления", analyzer.StatusTaskComplete, true},
+		{"custom", "✅ Shipped", "Session", "✅ Shipped · Session", analyzer.StatusTaskComplete, true},
+		{"custom near default", "✅ Completed!", "Session", "✅ Completed! · Session", analyzer.StatusTaskComplete, true},
 		{"hidden", "✅ Completed", "Session", "✅ Completed", analyzer.StatusTaskComplete, false},
 		{"absent", "✅ Completed", "", "✅ Completed", analyzer.StatusTaskComplete, true},
-		{"other status", "✅ Completed", "Session", "✅ Completed [Session]", analyzer.StatusReviewComplete, true},
+		{"other status", "✅ Completed", "Session", "✅ Completed · Session", analyzer.StatusReviewComplete, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			message := "Exact body"
@@ -147,19 +147,19 @@ func TestCompletionSessionLabelTitles(t *testing.T) {
 func TestCompletionSessionLabelTruncation(t *testing.T) {
 	label := strings.Repeat("界", 101)
 	structured := hookPresentation(analyzer.StatusTaskComplete, HookPresentation{SessionName: label}, "✅ Completed", true)
-	if structured.Title != "✅ ["+strings.Repeat("界", 99)+"…]" {
+	if structured.Title != "✅ "+strings.Repeat("界", 99)+"…" {
 		t.Fatalf("structured completion title = %q", structured.Title)
 	}
 	legacy := legacyPresentation(analyzer.StatusTaskComplete, "["+label+"] body", "✅ Completed", true)
-	if legacy.Title != "✅ ["+label+"]" {
+	if legacy.Title != "✅ "+label {
 		t.Fatalf("legacy completion title = %q", legacy.Title)
 	}
 	legacyBlank := legacyPresentation(analyzer.StatusTaskComplete, "[ \t ] body", "✅ Completed", true)
-	if legacyBlank.Title != "✅ Completed [ \t ]" {
+	if legacyBlank.Title != "✅ Completed ·  \t " {
 		t.Fatalf("blank legacy label changed default title: %q", legacyBlank.Title)
 	}
 	blank := hookPresentation(analyzer.StatusTaskComplete, HookPresentation{SessionName: " \t "}, "✅ Completed", true)
-	if blank.Title != "✅ Completed []" {
+	if blank.Title != "✅ Completed · " {
 		t.Fatalf("empty normalized label changed default title: %q", blank.Title)
 	}
 }

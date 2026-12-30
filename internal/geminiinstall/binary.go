@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/777genius/agent-notifications/internal/installruntime"
+	"github.com/777genius/agent-notifications/internal/managedfile"
 )
 
 func binaryName(goos, goarch string) (string, bool) {
@@ -21,7 +22,7 @@ func binaryName(goos, goarch string) (string, bool) {
 }
 
 func readBinary(path, goos, goarch string) ([]byte, uint32, error) {
-	data, id, err := readBounded(path, 32<<20)
+	data, id, err := readBounded(path, managedfile.MaxBytes)
 	if err != nil || !id.Exists || (goos != "windows" && id.Mode&0111 == 0) || !installruntime.WriterCompatible(data) {
 		return nil, 0, errors.New("bounded executable with managed writer protocol required")
 	}

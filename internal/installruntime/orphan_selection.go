@@ -46,7 +46,7 @@ func orphanSelection(root string, l Ledger, req OrphanRecoveryRequest) ([]string
 		if id == req.ConsumerID {
 			continue
 		}
-		if !cleanPhysicalPath(retained.RuntimeRoot) || orphanOverlap(req.RuntimeRoot, retained.RuntimeRoot) || c.Registration != "" && orphanOverlap(c.Registration, retained.RuntimeRoot) || retained.OpenCode != nil {
+		if !cleanPhysicalPath(retained.RuntimeRoot) || orphanOverlap(req.RuntimeRoot, retained.RuntimeRoot) || c.Registration != "" && orphanOverlap(c.Registration, retained.RuntimeRoot) || retained.OpenCode != nil && id != openCodeConsumer {
 			return nil, nil, orphanConflict("shared_ownership", retained.RuntimeRoot, fmt.Errorf("overlapping or private retained consumer"))
 		}
 		paths, err := orphanRetainedPaths(root, l, id, retained)
@@ -103,23 +103,59 @@ func orphanRetainedPaths(root string, l Ledger, id string, c Consumer) ([]string
 		paths = append(paths, c.Registration)
 	}
 	if id == openCodeConsumer {
-		// Legacy OpenCode stores argv, not a list of paths. Private modern
-		// registrations remain excluded by orphanSelection's ownership fence.
-		if c.OpenCode != nil || len(c.Commands) != 4 || c.Commands[1] != "opencode-event" || c.Commands[2] != "--protocol" || c.Commands[3] != "1" ||
+		// OpenCode stores argv, not a list of paths. A private registration is
+		// understood only while it matches its owned bundle: its remaining
+		// state lives in the control root, which no selection may overlap.
+		if c.OpenCode != nil {
+			bundle := l.Files[c.Registration]
+			if !OpenCodeLedgerCompatible(l) || !c.OpenCode.Valid() || !meaningfulOrphanIdentity(bundle) || bundle.SHA256 != c.OpenCode.BundleSHA256 {
+				return nil, fmt.Errorf("unsupported private OpenCode registration")
+			}
+		}
+		if len(c.Commands) != 4 || c.Commands[1] != "opencode-event" || c.Commands[2] != "--protocol" || c.Commands[3] != "1" ||
 			c.Registration == "" || filepath.Base(c.Registration) != "agent-notifications.js" || !orphanOwnedExecutable(l, c.RuntimeRoot, c.Commands[0]) {
-			return nil, fmt.Errorf("unsupported legacy OpenCode references")
+			return nil, fmt.Errorf("unsupported OpenCode references")
 		}
-		binary := "claude-notifications-" + runtime.GOOS + "-" + runtime.GOARCH
-		if runtime.GOOS == "windows" {
-			binary += ".exe"
-		}
-		if c.Commands[0] != filepath.Join(c.RuntimeRoot, binary) {
-			return nil, fmt.Errorf("unsupported legacy OpenCode executable")
+		if c.Commands[0] != orphanRootSender(c.RuntimeRoot) {
+			return nil, fmt.Errorf("unsupported OpenCode executable")
 		}
 		return append(paths, c.Commands[0]), nil
 	}
+	if id == geminiConsumer {
+		if len(c.Commands) != 6 || !orphanHexBinding.MatchString(c.Commands[5]) || c.Registration != filepath.Join(root, "gemini-receipt.json") ||
+			!reflect.DeepEqual(c.Commands, []string{orphanRootSender(c.RuntimeRoot), "gemini-event", "--control-root", root, "--binding", c.Commands[5]}) ||
+			!orphanOwnedExecutable(l, c.RuntimeRoot, c.Commands[0]) {
+			return nil, fmt.Errorf("unsupported Gemini references")
+		}
+		return append(paths, c.Commands[0]), nil
+	}
+	if id == qoderConsumer {
+		// Qoder records its executable and an opaque binding, not two paths. Its
+		// remaining state is the owned receipt and the UAP root beside control.
+		receipt := filepath.Join(root, "qoder-receipt.json")
+		if len(c.Commands) != 2 || !orphanHexBinding.MatchString(c.Commands[1]) || c.OpenCode != nil || c.Registration != receipt ||
+			!meaningfulOrphanIdentity(l.Files[receipt]) || l.Files[receipt].Link != "" ||
+			c.Commands[0] != orphanRootSender(c.RuntimeRoot) || !orphanOwnedExecutable(l, c.RuntimeRoot, c.Commands[0]) {
+			return nil, fmt.Errorf("unsupported Qoder references")
+		}
+		return append(paths, c.Commands[0], filepath.Join(filepath.Dir(root), "uap", "qoder")), nil
+	}
 	commands, err := orphanCommandPaths(id, c)
 	return append(paths, commands...), err
+}
+
+const geminiConsumer = "gemini-notifications"
+const qoderConsumer = "qoder-notifications"
+
+var orphanHexBinding = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// orphanRootSender is the fixed root-level sender used by argv registrations.
+func orphanRootSender(runtimeRoot string) string {
+	binary := "claude-notifications-" + runtime.GOOS + "-" + runtime.GOARCH
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	return filepath.Join(runtimeRoot, binary)
 }
 
 func orphanOwnedExecutable(l Ledger, root, path string) bool {

@@ -260,7 +260,7 @@ For the **existing qualified Windows terminal routes**, clicking a notification 
 
 How it works (no admin rights, no COM server):
 
-1. When the notification fires, the plugin walks up the process tree to the terminal window hosting Claude (Windows Terminal, VS Code, conhost, ConEmu, …) and records its window handle, PID, title and project folder. When one process owns several windows (e.g. Windows Terminal's shared "monarch"), it prefers the window whose title contains the project folder name to tell them apart.
+1. When the notification fires, the plugin walks up the process tree to the terminal window hosting Claude (Windows Terminal, VS Code, conhost, ConEmu, …) and records its window handle, PID, title and project folder. When one process owns several windows (e.g. Windows Terminal's shared "monarch"), it prefers the window whose title contains the project folder name to tell them apart. The walk stops at the Explorer process that owns the desktop. A session started from Explorer that Windows Terminal took over as the default terminal has no terminal among its ancestors, so the click can only find it by the folder name in the window title.
 2. The toast is shown via [go-toast](https://git.sr.ht/~jackmordaunt/go-toast) with **protocol activation**, carrying that context in a `claude-notify-focus:` URI. A per-user handler for that scheme is registered under `HKCU\Software\Classes` (idempotent; refreshed if the binary moves), pointing at a second, GUI-subsystem build of the same binary (`claude-notifications-windows-amd64-focus.exe`) instead of the normal console-subsystem one — so the click never flashes a console window. If that sibling isn't present (older install), the handler falls back to the main binary.
 3. Clicking the toast launches the URI, which re-runs the focus-handler binary's `focus-windows` subcommand. It re-finds the window (by handle, then PID, then title/folder) and raises it with `ShowWindow` + `SetForegroundWindow`.
 
@@ -271,6 +271,10 @@ Focus is **window-level**. Windows Terminal runs every tab and split pane inside
 - A single terminal window → raised reliably.
 - Multiple **separate** windows → best effort (the foreground / most-recent window is chosen); it may not be the exact one when the session is in a background window.
 - **Tabs and split panes** inside a window are not individually targetable.
+
+### tmux / psmux
+
+Inside tmux (including [psmux](https://github.com/psmux/psmux)), the toast title names the window, e.g. `✅ Completed · pwsh (work:2)`, and a click switches the attached client to that session, window and pane, then raises the client's terminal window. psmux repeats pane ids across its per-session servers, so the pane is matched by the server pid in `$TMUX`; an ambiguous match falls back to plain window focus. Sessions started from `claude agents` run in a background daemon whose hooks don't see the pane's `$TMUX`, so they keep the window-level behaviour.
 
 ### Terminal bell (tab indicator)
 

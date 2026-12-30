@@ -32,6 +32,18 @@ type Status struct {
 	DedupScope string                       `json:"dedup_scope"`
 	RateScope  string                       `json:"rate_scope"`
 	Navigation agentnotify.NavigationStatus `json:"navigation"`
+	// Diagnostic is added by this adapter only; status ports leave it nil.
+	Diagnostic *Diagnostic `json:"diagnostic,omitempty"`
+}
+
+// Diagnostic is fixed operator guidance. It never carries paths or identities.
+type Diagnostic struct {
+	Code   string `json:"code"`
+	Action string `json:"action"`
+}
+type diagnosedReceipt struct {
+	agentnotify.Receipt
+	Diagnostic *Diagnostic `json:"diagnostic"`
 }
 
 // StatusPort must only read configuration; no migration, probes or maintenance.
@@ -44,9 +56,21 @@ type Options struct {
 	Clock   agentnotify.Clock
 	// AdapterKind is operator configured: codex or claude. Never model supplied.
 	AdapterKind string
+	// Diagnose optionally explains an unusable installation. It is read-only and
+	// consulted only after a configuration refusal, never for delivery outcomes.
+	Diagnose func() *Diagnostic
 	// CloseResources is called once after every SDK handler has joined.
 	CloseResources func() error
 }
+
+// Shared by the server instructions and the notify description: the app already
+// alerts there, so an unrequested banner would be a duplicate.
+const codexDesktopRule = "In Codex Desktop, leave notifications to the app unless the user explicitly requests an additional Agent Notifications alert. "
+
+// Clients that defer tool schemas show only tool names, so the server states
+// when to reach for notify. It must stay consistent with the tool description.
+const serverInstructions = "Use the notify tool during ongoing work to reach a user who may be away: when you are blocked or need their attention, or when a long task passes a meaningful milestone. Use it also for alerts the user asked for. Leave routine completion to lifecycle hooks unless they are known to be off or the user asks for a separate alert, and do not duplicate a native question or approval prompt. " +
+	codexDesktopRule + "Check notification_status before choosing navigation."
 
 // Run owns the supplied I/O. Close must unblock both Read and Write. Caller
 // cancellation (including a signal-derived context), EOF and framing failure
@@ -58,7 +82,7 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 	}
 	c := newConnection(ctx, owned, o.Clock)
 	defer func() { _ = c.Close(); <-c.writerDone; <-c.watchDone }()
-	s := sdk.NewServer(&sdk.Implementation{Name: "agent-notifications", Version: "phase5"}, &sdk.ServerOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	s := sdk.NewServer(&sdk.Implementation{Name: "agent-notifications", Version: "phase5"}, &sdk.ServerOptions{Instructions: serverInstructions, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	s.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (result sdk.Result, err error) {
 			if method == "initialize" {
@@ -105,12 +129,12 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 		}
 	})
 	s.AddTool(&sdk.Tool{Name: "notify", Description: "Send requested alerts or actionable in-progress notifications, including unresolved blockers while waiting. " +
-		"Leave routine task/turn completion to lifecycle hooks, including ordinary 'notify me when done' requests; do not relabel completion as progress/attention. " +
-		"Send completion only if hooks are known disabled/unavailable or the user explicitly requests an additional separate alert. " +
+		"Leave routine task/turn completion to automatic notifications, including ordinary 'notify me when done' requests; do not relabel completion as progress/attention. " +
+		"Outside Codex Desktop, send completion only if hooks are known disabled/unavailable or the user explicitly requests an additional separate alert. " +
 		"Unknown hook state is not absence; notification_status does not report hook state. Do not duplicate a question/approval event covered by a known hook. " +
-		"In Codex Desktop, do not notify before, while waiting on, or after the same native question (request_user_input/request_user_input_async) or approval/permission prompt, including permission to call notify. " +
-		"Do not relabel that prompt as a blocker, milestone, progress or info; only an explicit request for an additional separate alert permits a duplicate. " +
-		"Unknown native settings/delivery do not justify a fallback; notification_status does not report them. Separate in-progress milestones and blockers without native prompts may still notify. " +
+		codexDesktopRule +
+		"Do not relabel a native question or approval prompt as a blocker, milestone, progress or info; only an explicit request for an additional separate alert permits a duplicate. " +
+		"Unknown native settings/delivery do not justify a fallback; notification_status does not report them. " +
 		"Check notification_status before choosing navigation. " +
 		"Unknown outcomes are not safe to retry automatically.", InputSchema: notifySchema(), Annotations: &sdk.ToolAnnotations{ReadOnlyHint: false, IdempotentHint: false}}, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		p, ok := decodePayload(req.Params.Arguments)
@@ -129,7 +153,7 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 		if r.Status == "unknown" {
 			r.RetrySafe = false
 		}
-		return toolResult(r), nil
+		return o.explain(r), nil
 	})
 	s.AddTool(&sdk.Tool{Name: "notification_status", Description: "Read configuration and navigation eligibility for this call without sending. Eligible navigation is based on policy and caller context, not proof that the app or chat can open.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		var args map[string]json.RawMessage
@@ -139,7 +163,7 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 		orig, reason := requestOrigin(o.AdapterKind, req.Params.Meta)
 		status, e := o.Status.Status(ctx, orig)
 		if e != nil {
-			return toolResult(rejected("configuration_unavailable")), nil
+			return o.explain(rejected("configuration_unavailable")), nil
 		}
 		if !origin.Text(status.Configuration, 128, true) || !origin.Text(status.Capability, 128, true) || !validStatusNavigation(status.Navigation) {
 			return toolResult(rejected("invalid_status")), nil
@@ -147,6 +171,9 @@ func Run(ctx context.Context, owned io.ReadWriteCloser, o Options) error {
 		status.ContextReason = reason
 		status.DedupScope = requestScope(orig)
 		status.RateScope = status.DedupScope
+		if status.Configuration == "configuration_invalid" && o.Diagnose != nil {
+			status.Diagnostic = o.Diagnose()
+		}
 		raw, _ := json.Marshal(status)
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(raw)}}, StructuredContent: status}, nil
 	})
@@ -219,6 +246,26 @@ func toolResult(r agentnotify.Receipt) *sdk.CallToolResult {
 	}
 	raw, _ := json.Marshal(r)
 	return &sdk.CallToolResult{IsError: r.Status == "rejected", Content: []sdk.Content{&sdk.TextContent{Text: string(raw)}}, StructuredContent: r}
+}
+
+// explain keeps the reason vocabulary and adds the cause when it is known.
+func (o Options) explain(r agentnotify.Receipt) *sdk.CallToolResult {
+	result := toolResult(r)
+	receipt, ok := result.StructuredContent.(agentnotify.Receipt)
+	if o.Diagnose == nil || !ok || receipt.Status != "rejected" {
+		return result
+	}
+	switch receipt.Reason {
+	case "configuration_unavailable", "configuration_invalid", "shared_service_unavailable":
+	default:
+		return result
+	}
+	if d := o.Diagnose(); d != nil {
+		diagnosed := diagnosedReceipt{receipt, d}
+		raw, _ := json.Marshal(diagnosed)
+		result.Content, result.StructuredContent = []sdk.Content{&sdk.TextContent{Text: string(raw)}}, diagnosed
+	}
+	return result
 }
 func requestOrigin(kind string, meta sdk.Meta) (origin.Context, string) {
 	o := origin.Context{Provider: kind, Namespace: "mcp", AnonymousCaller: "shared_mcp", Provenance: origin.ClientMetadata, Locality: origin.LocalityUnknown, Interface: origin.InterfaceUnknown}

@@ -87,7 +87,7 @@ func TestUninstallStopsWhenObservedAttestationCannotBePersisted(t *testing.T) {
 	req.ClientExecutable = testenv.GoFixture(t, fmt.Sprintf(`package main
 import ("fmt"; "os"; "strings")
 func main() {
- if strings.Join(os.Args[1:], " ") != "plugin list --json" { os.Exit(1) }
+ if a := os.Args[1:]; len(a) != 5 || strings.Join(a[:2], " ") != "plugin list" || a[2] != "--marketplace" || a[3] == "" || a[4] != "--json" { os.Exit(1) }
  if _, err := os.Stat(%q); err == nil {
   if err := os.WriteFile(%q, []byte("{"), 0600); err != nil { panic(err) }
  }

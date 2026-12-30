@@ -190,7 +190,7 @@ func readLedger(root string) (Ledger, error) {
 	if err != nil {
 		return l, err
 	}
-	if strictjson.Validate(data, strictjson.Budget{Bytes: maxManagedFile, Depth: 32, Entries: 100000}) != nil {
+	if strictjson.Validate(data, strictjson.Budget{Bytes: maxStateDocument, Depth: 32, Entries: 100000}) != nil {
 		return l, fmt.Errorf("invalid ownership ledger JSON")
 	}
 	err = json.Unmarshal(data, &l)

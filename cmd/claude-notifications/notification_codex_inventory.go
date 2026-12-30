@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -55,7 +56,7 @@ func probeNotificationCodex(ctx context.Context, home string) (notificationCodex
 		result.ClientVersion = strings.TrimSpace(string(version))
 	}
 	result.CacheLayoutQualified = true
-	installed, err := run("plugin", "list", "--json")
+	installed, err := listOwnNotificationCodexPlugins(home, run)
 	result.Installed = installed
 	if err != nil {
 		return result, err
@@ -295,4 +296,46 @@ func notificationCacheToken(s string) bool {
 		}
 	}
 	return true
+}
+
+// An unfiltered `codex plugin list` also queries remote marketplaces and can
+// exceed the subprocess budget. Own plugins are recorded in config.toml as
+// `claude-notifications-go@MARKETPLACE`, so list only those marketplaces.
+func listOwnNotificationCodexPlugins(home string, run func(...string) ([]byte, error)) ([]byte, error) {
+	raw, err := os.ReadFile(filepath.Join(home, "config.toml"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	var config struct {
+		Plugins map[string]json.RawMessage `toml:"plugins"`
+	}
+	if len(raw) > 0 && toml.Unmarshal(raw, &config) != nil {
+		return nil, errors.New("inventory_unknown")
+	}
+	marketplaces := map[string]struct{}{}
+	for key := range config.Plugins {
+		if _, marketplace, ok := strings.Cut(key, "@"); ok && ownNotificationPlugin(key) && marketplace != "" {
+			marketplaces[marketplace] = struct{}{}
+		}
+	}
+	names := make([]string, 0, len(marketplaces))
+	for name := range marketplaces {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	merged := []json.RawMessage{}
+	for _, name := range names {
+		body, err := run("plugin", "list", "--marketplace", name, "--json")
+		if err != nil {
+			return body, err
+		}
+		var envelope struct {
+			Installed []json.RawMessage `json:"installed"`
+		}
+		if json.Unmarshal(body, &envelope) != nil || envelope.Installed == nil {
+			return body, errors.New("inventory_unknown")
+		}
+		merged = append(merged, envelope.Installed...)
+	}
+	return json.Marshal(map[string]any{"installed": merged})
 }

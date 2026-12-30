@@ -5,6 +5,7 @@ package winfocus
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -23,11 +24,24 @@ type FocusContext struct {
 	Title   string `json:"t,omitempty"` // window title at notify time (fallback match)
 	Folder  string `json:"f,omitempty"` // project folder name (fallback match)
 	WarpURL string `json:"u,omitempty"` // Warp session deep link ($WARP_FOCUS_URL)
+
+	TmuxTarget string `json:"x,omitempty"` // tmux "session:window.pane" at capture time
+	TmuxWindow string `json:"w,omitempty"` // tmux window name, for the toast title
+	TmuxPane   string `json:"i,omitempty"` // tmux pane id to switch to
+	TmuxServer string `json:"s,omitempty"` // tmux server pid, rechecked before switching
 }
 
 // HasTarget reports whether the context carries any usable focus hint.
 func (c FocusContext) HasTarget() bool {
-	return c.HWND != 0 || c.PID != 0 || c.Title != "" || c.Folder != "" || c.WarpURL != ""
+	return c.HWND != 0 || c.PID != 0 || c.Title != "" || c.Folder != "" || c.WarpURL != "" || c.TmuxTarget != ""
+}
+
+// DecorateTitle appends the tmux window to title, e.g. "✅ Completed · pwsh (work:2)".
+func DecorateTitle(title string, c FocusContext) string {
+	if c.TmuxTarget == "" {
+		return title
+	}
+	return fmt.Sprintf("%s · %s (%s)", title, c.TmuxWindow, tmuxWindowTarget(c.TmuxTarget))
 }
 
 // EncodeURI renders the context as "claude-notify-focus:<base64url-json>".
@@ -66,12 +80,12 @@ func DecodeURI(uri string) (FocusContext, error) {
 	return c, nil
 }
 
-// ancestorWindow walks up from pid to the nearest ancestor that owns a window
+// nearestAncestorWindow walks up from pid to the nearest ancestor that owns a window
 // and returns that window and its PID. The walk stops at a shell process
 // (explorer.exe): with Windows Terminal as the default terminal, a console
 // started from Explorer is hosted by a terminal that is not an ancestor, and
 // Explorer's own windows (the "Program Manager" desktop) are never the target.
-func ancestorWindow(pid uint32, parents map[uint32]uint32, shell map[uint32]bool, windowFor func(uint32) uintptr) (uintptr, uint32) {
+func nearestAncestorWindow(pid uint32, parents map[uint32]uint32, shell map[uint32]bool, windowFor func(uint32) uintptr) (uintptr, uint32) {
 	seen := map[uint32]bool{}
 	for i := 0; i < 32 && pid != 0 && !seen[pid] && !shell[pid]; i++ {
 		seen[pid] = true

@@ -39,7 +39,7 @@ func agentPortableBridge(ctx context.Context, data, name string, options notifyr
 		return connectSharedDaemon(call, data, name)
 	}}
 	return agentNotifyExecutePorts(ctx, "mcp-server", []string{"--integration", string(discovery.Binding.Integration)}, options,
-		&agentMCPPorts{Backend: client, Status: client, Clock: notifyruntime.Clock{Boot: boot}})
+		&agentMCPPorts{Backend: client, Status: client, Clock: notifyruntime.Clock{Boot: boot}, ControlRoot: discovery.Binding.ControlRoot})
 }
 
 func bindingState(data, name, sha string) (*sharedstate.Store, error) {

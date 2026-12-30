@@ -21,7 +21,7 @@ func legacyPresentation(status analyzer.Status, message, statusTitle string, ses
 	sessionName, gitBranch, cleanMessage := extractSessionInfo(message)
 
 	// Build clean title (status only + session name)
-	// Format: "✅ [peak]" or "✅ Completed"
+	// Format: "✅ peak", "📋 Plan · peak" or "✅ Completed"
 	title := statusTitle
 	if sessionName != "" && sessionLabel {
 		title = appendSessionLabel(status, title, sessionName)
@@ -92,9 +92,9 @@ func desktopBodyWithSubtitle(content notification.Content) string {
 // default completion word when the session name already identifies the task.
 func appendSessionLabel(status analyzer.Status, statusTitle, sessionName string) string {
 	if status == analyzer.StatusTaskComplete && statusTitle == "✅ Completed" && strings.TrimSpace(sessionName) != "" {
-		statusTitle = "✅"
+		return "✅ " + sessionName
 	}
-	return statusTitle + " [" + sessionName + "]"
+	return statusTitle + " · " + sessionName
 }
 
 func joinContext(first, second string) string {

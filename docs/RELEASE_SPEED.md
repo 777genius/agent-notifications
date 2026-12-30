@@ -212,13 +212,13 @@ latest execution of each retried job; a newer failure never inherits old green.
 
 Ubuntu runs command tests, remaining packages, the real-cache cursorevent package
 and installer/native checks independently for both Go versions. The existing
-`Test on Ubuntu (1.25)` / `(1.26)` aggregate checks require every shard and all
+`Test on Ubuntu (1.26)` / `(1.27)` aggregate checks require every shard and all
 atomic coverage profiles. On failure, rerun only the failed job; after recovery,
 rerun any failed aggregate/evidence job without repeating successful shards.
 Do not extend production deadlines or weaken assertions to obtain green CI.
 
 Windows runs Go/observation tests and installer/native E2E independently for both
-Go versions. The existing `Test on Windows (1.25)` / `(1.26)` aggregate checks
+Go versions. The existing `Test on Windows (1.26)` / `(1.27)` aggregate checks
 require both lanes and the complete atomic Go coverage. Native input receipts
 include both lane rosters; an old one-job Windows receipt cannot qualify this
 workflow. Retry only a failed lane and its incomplete aggregate/receipt jobs.
@@ -256,7 +256,7 @@ immutable released tag.
 
 ## Runner queues and CLI shards
 
-Trusted Ubuntu Go 1.25 and 1.26 jobs use `CI_LINUX_RUNNER` when configured,
+Trusted Ubuntu Go 1.26 and 1.27 jobs use `CI_LINUX_RUNNER` when configured,
 with the existing GitHub-hosted fallback for external fork PRs. Final macOS and
 recovery input receipts also use that Linux runner; the native qualification
 itself remains on its original operating system. The frozen Cursor physical

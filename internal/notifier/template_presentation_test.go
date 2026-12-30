@@ -184,7 +184,7 @@ func TestDesktopTemplatesLengthLimitsAndEmptyTitle(t *testing.T) {
 	noRepo := fullData
 	noRepo.Repo = ""
 	p, _ = templatedPresentation(t, analyzer.StatusTaskComplete, repoOnly, WithTemplateData(noRepo))
-	if p.Title != "✅ [bold-cat]" {
+	if p.Title != "✅ bold-cat" {
 		t.Fatalf("empty rendered title should keep the default, got %q", p.Title)
 	}
 }

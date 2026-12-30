@@ -240,6 +240,7 @@ func TestCodexCLIDeliversWebhook(t *testing.T) {
 		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"),
 		"PATH=" + os.Getenv("PATH"),
 		"TMPDIR=" + t.TempDir(),
+		"CODEX_INTERNAL_ORIGINATOR_OVERRIDE=Codex Desktop",
 	}
 
 	marker := fmt.Sprintf("webhook-e2e-%d", time.Now().UnixNano())

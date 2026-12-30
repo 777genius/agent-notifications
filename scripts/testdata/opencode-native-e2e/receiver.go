@@ -34,13 +34,13 @@ func testDesktopPresentation(title, body string) bool {
 		return body == "Task completed" || body == "OpenCode asked a question" || body == "OpenCode requested permission" || body == "An error needs your attention"
 	}
 	switch title {
-	case "✅ [TEST completion]", "✅ [TEST manual compaction]", "✅ [TEST actual tool child]", "✅ [TEST scope root]", "✅ [TEST scope root (fork #1)]", "✅ [P0 terminal retry]":
+	case "✅ TEST completion", "✅ TEST manual compaction", "✅ TEST actual tool child", "✅ TEST scope root", "✅ TEST scope root (fork #1)", "✅ P0 terminal retry":
 		return body == "Task completed"
-	case "OpenCode [TEST permission]":
+	case "OpenCode · TEST permission":
 		return body == "OpenCode requested permission"
-	case "OpenCode [TEST error]":
+	case "OpenCode · TEST error":
 		return body == "An error needs your attention"
-	case "❓ Question [TEST form]":
+	case "❓ Question · TEST form":
 		return body == "OpenCode asked a question"
 	case "❓ P0 test choice?":
 		return body == "P0 test choice?" || body == "TEST form\nP0 test choice?"

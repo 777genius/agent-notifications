@@ -50,7 +50,7 @@ func TestSetupWizardHumanInstallationSummary(t *testing.T) {
 func TestSetupWizardHumanPermissionAndHookTrust(t *testing.T) {
 	for _, permission := range []string{"allowed", "granted", "not_checked", "denied"} {
 		t.Run(permission, func(t *testing.T) {
-			result := setupwizard.Result{Action: "install", Outcome: "completed", Targets: []setupwizard.TargetResult{{Client: "codex", Unit: "hooks", Outcome: "completed"}}, Readiness: []setupwizard.ReadinessFact{{Client: "codex", Permission: permission}}, NextActions: []setupwizard.NextAction{{Kind: "request-permission", Command: []string{"grant-command"}}}}
+			result := setupwizard.Result{Action: "install", Outcome: "completed", Targets: []setupwizard.TargetResult{{Client: "codex", Unit: "hooks", Outcome: "completed", Warnings: []string{setupwizard.CodexTrustManualWarning}}}, Readiness: []setupwizard.ReadinessFact{{Client: "codex", Permission: permission}}, NextActions: []setupwizard.NextAction{{Kind: "request-permission", Command: []string{"grant-command"}}}}
 			var out bytes.Buffer
 			writeSetupWizardResult(&out, false, result, nil)
 			known := permission == "allowed" || permission == "granted"
@@ -333,5 +333,14 @@ func TestSetupWizardHumanIncompleteReportsDirectMCPRegistration(t *testing.T) {
 				t.Fatal(out.String())
 			}
 		})
+	}
+}
+
+func TestSetupWizardAutoTrustedCodexHooksSkipManualReview(t *testing.T) {
+	result := setupwizard.Result{Action: "install", Outcome: "completed", Targets: []setupwizard.TargetResult{{Client: "codex", Unit: "hooks", Outcome: "completed"}}}
+	var out bytes.Buffer
+	writeSetupWizardResult(&out, false, result, nil)
+	if !strings.Contains(out.String(), "trusted automatically") || strings.Contains(out.String(), "run /hooks") {
+		t.Fatalf("unexpected output: %s", out.String())
 	}
 }

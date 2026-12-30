@@ -500,3 +500,11 @@ Users don't need to manually download binaries after a plugin update:
 3. On the next hook invocation, `bin/hook-wrapper.sh` compares the installed binary version with `plugin.json`
 4. If versions differ, it runs `install.sh --force` to download the matching binary from GitHub Releases
 5. User sees a `[claude-notifications] Updated to vX.Y.Z` message
+
+## Watching pull requests and CI
+
+- Wait for CI with `gh pr checks <N> --watch --interval 60` run in the background. Do not poll with `sleep N; gh pr checks`.
+- `fail` rows with a 0 s duration (often with an unexpanded `${{ matrix.* }}` name) are runs cancelled after a Draft to Ready transition, not real failures. Look at failures with a non-zero duration only.
+- Read real failures with `gh run view <run> --log-failed`. Load flakes: `gh run rerun <run> --failed`.
+- The Ubuntu Cursor physical job depends on the runner kernel; rerun the failed jobs. Do not widen the kernel list.
+- In zsh write `${S}:refs/...`, not `$S:refs/...` (the latter is read as a modifier).

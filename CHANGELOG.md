@@ -7,12 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.51.11] - 2026-12-26
+
+### Changed
+- Desktop notification titles no longer put the session name in square brackets: `✅ name`, `📋 Plan · name`. Webhook messages are unchanged.
+
+### Fixed
+- Codex Desktop: the MCP server instructions now also tell agents to leave notifications to the app unless you ask for an extra alert.
+- A retained Qoder registration no longer blocks recovery of an installation that records missing Codex profiles.
+- Windows: clicking a tmux or psmux notification no longer searches past Explorer for the terminal, where a reused process ID could raise an unrelated window.
+
+## [1.51.10] - 2026-12-25
+
+### Added
+- Windows: click-to-focus inside tmux and psmux. The toast title names the tmux window, and a click switches the attached client to the originating session, window and pane before raising its terminal window. Outside tmux nothing changes. Known limit: when no attached client shows the originating session, psmux 3.4.0 may switch a different client or none.
+- `claude-notifications internal-install-runtime --list-missing-profiles` lists recorded Codex profiles whose files are missing (deleted, or on an unmounted drive) and prints the exact recovery preview command for each one. It is read-only.
+
+### Changed
+- Codex Desktop: hooks started by the app no longer show the plugin's own desktop banners, so alerts are not duplicated and clicks stay with the app's native notifications. Configured webhooks still fire, and Codex CLI behavior is unchanged. With a shared app-server the origin is best effort, see [docs/CODEX.md](docs/CODEX.md).
+- MCP: the server now tells clients when to use `notify`. Clients that defer tool schemas showed only the tool name, so agents rarely reached for it.
+
+### Fixed
+- Windows: fixes installs and updates failing with "managed input exceeds size limit" in 1.51.8 and 1.51.9. Those two releases still carry the old limit, so upgrade to the release that contains this fix. The official Windows executable grew past the installer's 32 MiB per-file limit, so the installer refused it and hooks stayed silent. The limit is now 64 MiB and is shared by the Claude, Gemini, OpenCode, Qoder and Linux callback installers. The release check now installs the real Windows and Linux main binaries before they are published. Older installers cannot replace or recover a file above 32 MiB ([#726](https://github.com/777genius/agent-notifications/issues/726)).
+- An installation that still records deleted Codex profiles (for example temporary ones under `/tmp`) can be recovered again. Several deleted profiles no longer block each other's recovery, and retained Gemini and current OpenCode registrations no longer refuse it. Files that still exist, and profiles that are only partly deleted, are still refused.
+- MCP `notify` and `notification_status`, `setup-notifications status`, `setup-codex` and a refused bootstrap, install or update now say when a missing profile is the cause and which command to run. A refused install keeps a copy of the new release in the user cache for that command, because the installed release may not have it yet.
+- Windows: clicking a notification no longer brings up the desktop when the session was started from Explorer (Run dialog, shortcut) and Windows Terminal took it over as the default terminal. The Windows Terminal window is still found only if its title contains the project folder name. Otherwise the click raises another window with that name in its title, such as an editor, or does nothing ([#701](https://github.com/777genius/agent-notifications/issues/701)).
+- Windows: an existing installer lock file that only inherited a foreign write grant from a parent folder (for example a Codex sandbox group granted `Modify` and `DeleteChild` on `%USERPROFILE%\.claude`) no longer blocks an update. When the installer takes the lock for writing, it now restricts that empty lock file to the current user, SYSTEM and Administrators. Foreign write grants set explicitly on the lock are still refused, as are non-empty files, and read-only checks never change the file. The managed control directory itself is still refused while it carries a foreign write grant ([#709](https://github.com/777genius/agent-notifications/pull/709)).
+
+## [1.51.9] - 2026-12-20
+
+### Changed
+- Installer: Claude Code's `Status: - Not checked (folder not trusted)` MCP health line (printed outside a trusted folder) no longer fails the whole activation as "output is not recognized"; the install completes and the server is reported as not yet connected.
+- Codex: setup now marks the hooks it registers as trusted by asking Codex itself, so the one-time `/hooks` review is no longer needed. Only this plugin's own hooks are trusted and the result is verified after writing. If Codex does not support it, the manual `/hooks` step is shown as before. The installer summary no longer prints the manual `/hooks` hint when the hooks are already trusted.
+
+## [1.51.8] - 2026-12-19
+
+### Changed
+- Building from source now requires Go 1.26.12 or newer, because the updated installer library requires it. CI now tests Go 1.26 and Go 1.27. macOS release binaries are still built with Go 1.26 and still support macOS 12.
+
+### Fixed
+- Installer: when the installer library verifies or removes the Codex plugin, it now lists only the plugin's own marketplace (`codex plugin list --marketplace`). The unfiltered list also queried unrelated remote marketplaces and could hang for over 60 seconds on signed-in profiles. The setup wizard's own uninstall check and the Codex inventory now use the same marketplace filter ([universal-agent-plugins#1212](https://github.com/777genius/universal-agent-plugins/pull/1212)).
+- Installer: a disabled `@skills-dir` copy with an empty install path and a single name-conflict error for a different plugin no longer blocks installing the Claude Code plugin ([universal-agent-plugins#1212](https://github.com/777genius/universal-agent-plugins/pull/1212)).
+- Windows: a Cursor Stop with both desktop and webhook enabled now delivers the webhook too. Each installed-state check hashed the whole agent-notify executable twice (once only to confirm it is a regular file) and buffered it in memory, so the desktop toast used up the fixed 4-second hook budget before the webhook was sent. The file check no longer reads the content, and fingerprints are streamed as on macOS and Linux.
+
+## [1.51.7] - 2026-12-18
+
 ### Added
 - Windows: retained desktop callback generations and the installed cold-callback proof. The route stays disabled (`windowscallback.Qualified` is false) until the installed shipping callback evidence is accepted, so setup refuses the Windows local route and navigation status reports `unsupported_platform`.
 
 ### Changed
 - Windows: the private installer lock directory (owner-only DACL, no foreign write access) is part of the retained desktop callback and applies only once that callback is qualified. While it is gated off, the installer lock keeps its previous behaviour and existing installations are not refused over their lock directory permissions.
 - Windows: `--context-file` is now accepted on Windows (it was unsupported before). This applies independently of the callback gate.
+
+### Fixed
+- Installer: Claude Code activation no longer fails with "plugin list output is not recognized" when the plugin list contains an unrelated unloaded `@skills-dir` copy (disabled, empty install path) ([#712](https://github.com/777genius/agent-notifications/pull/712)).
 
 ## [1.51.6] - 2026-12-03
 

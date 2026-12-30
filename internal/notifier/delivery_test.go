@@ -295,7 +295,7 @@ func TestPR3SuspendCancelsBlockedProbe(t *testing.T) {
 }
 func TestPR3LegacyPresentationCharacterization(t *testing.T) {
 	got := legacyPresentation(analyzer.StatusPermissionRequest, "[session|main folder] body", "Permission", true)
-	if got.Title != "Permission [session]" || got.Subtitle != "main · folder" || got.Body != "body" || !got.TimeSensitive {
+	if got.Title != "Permission · session" || got.Subtitle != "main · folder" || got.Body != "body" || !got.TimeSensitive {
 		t.Fatalf("legacy presentation changed %+v", got)
 	}
 	got = legacyPresentation(analyzer.StatusTaskComplete, "[important] body", "Done", false)
@@ -487,7 +487,7 @@ func TestPR3LegacyStatusAndSessionLabelMatrix(t *testing.T) {
 			got := legacyPresentation(tc.status, "[session|branch folder] exact body", "Custom status title", label)
 			title := "Custom status title"
 			if label {
-				title += " [session]"
+				title += " · session"
 			}
 			if got.Title != title || got.Subtitle != "branch · folder" || got.Body != "exact body" || got.TimeSensitive != tc.sensitive {
 				t.Fatalf("legacy status presentation changed: %s %+v", tc.status, got)

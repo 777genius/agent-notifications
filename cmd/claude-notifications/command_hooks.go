@@ -198,6 +198,12 @@ func handleCodexHook(publicEvent string) {
 		logging.Error("codex: failed to create handler: %v", err)
 		return
 	}
+	// Desktop owns its native notifications and their chat navigation. Keep
+	// webhook delivery independent from this presentation choice.
+	if os.Getenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE") == "Codex Desktop" {
+		logging.Info("codex: plugin desktop notifications skipped, Codex Desktop shows its own")
+		handler.RestrictChannels(false, true)
+	}
 
 	handler.BindHookDeadline(hookBinaryStartedAt.Add(codexHookHostTimeout))
 	if err := handler.HandleHook(publicEvent, bytes.NewReader(raw)); err != nil {

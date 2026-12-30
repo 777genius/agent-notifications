@@ -313,7 +313,7 @@ jobs:
       - name: Set up Go for artifact identity and private Windows roots
         uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.platform == 'darwin' && '1.26' || '1.27.2' }}
+          go-version: ${{ matrix.platform == 'darwin' && '1.26.12' || '1.27.2' }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
