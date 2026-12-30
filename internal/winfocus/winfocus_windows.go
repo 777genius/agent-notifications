@@ -52,27 +52,34 @@ type winInfo struct {
 	title string
 }
 
-// parentMap returns a child-PID -> parent-PID table for all running processes.
-func parentMap() map[uint32]uint32 {
+// parentMap returns a child-PID -> parent-PID table for all running processes,
+// plus the shell PIDs where an ancestor walk stops: the desktop's process and
+// every explorer.exe. They host no terminal, and the PID of their own parent,
+// long gone, may belong to an unrelated app by now.
+func parentMap() (map[uint32]uint32, map[uint32]bool) {
 	out := map[uint32]uint32{}
+	shell := map[uint32]bool{DesktopPID(): true}
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return out
+		return out, shell
 	}
 	defer windows.CloseHandle(snap)
 
 	var pe windows.ProcessEntry32
 	pe.Size = uint32(unsafe.Sizeof(pe))
 	if err := windows.Process32First(snap, &pe); err != nil {
-		return out
+		return out, shell
 	}
 	for {
 		out[pe.ProcessID] = pe.ParentProcessID
+		if strings.EqualFold(windows.UTF16ToString(pe.ExeFile[:]), "explorer.exe") {
+			shell[pe.ProcessID] = true
+		}
 		if err := windows.Process32Next(snap, &pe); err != nil {
 			break
 		}
 	}
-	return out
+	return out, shell
 }
 
 // DesktopPID returns the process that owns the desktop (Explorer), or 0 if this
@@ -207,7 +214,7 @@ func captureFocusContext(cwd, warpURL string) (FocusContext, bool) {
 	}
 
 	list := enumTopLevelWindows()
-	parents := parentMap()
+	parents, shell := parentMap()
 
 	// A single process can own several top-level windows — notably the Windows
 	// Terminal "monarch" hosting one window per project. The foreground window
@@ -222,21 +229,14 @@ func captureFocusContext(cwd, warpURL string) (FocusContext, bool) {
 		WarpURL: warpURL,
 	}
 
-	// Stop at the desktop's process: it hosts no terminal, and the PID of its own
-	// parent, long gone, may belong to an unrelated app by now.
-	desktopPID := DesktopPID()
 	pid := windows.GetCurrentProcessId()
-	seen := map[uint32]bool{}
-	for i := 0; i < 32 && pid != 0 && pid != desktopPID && !seen[pid]; i++ {
-		seen[pid] = true
-
-		if hwnd := windowForPID(list, pid, folder, fg); hwnd != 0 {
-			ctx.HWND = int64(hwnd)
-			ctx.PID = pid
-			ctx.Title = windowText(hwnd)
-			return ctx, true
-		}
-		pid = parents[pid]
+	if hwnd, owner := nearestAncestorWindow(pid, parents, shell, func(p uint32) uintptr {
+		return windowForPID(list, p, folder, fg)
+	}); hwnd != 0 {
+		ctx.HWND = int64(hwnd)
+		ctx.PID = owner
+		ctx.Title = windowText(hwnd)
+		return ctx, true
 	}
 
 	// No ancestor owns a window (fully detached hook). Still hand back a
@@ -312,14 +312,12 @@ func ancestorWindow(pid uint32, folder string, hint uintptr) uintptr {
 	if pid == 0 {
 		return 0
 	}
-	list, parents, desktopPID := enumTopLevelWindows(), parentMap(), DesktopPID()
-	for seen := map[uint32]bool{}; pid != 0 && pid != desktopPID && !seen[pid]; pid = parents[pid] {
-		seen[pid] = true
-		if hwnd := windowForPID(list, pid, folder, hint); hwnd != 0 {
-			return hwnd
-		}
-	}
-	return 0
+	list := enumTopLevelWindows()
+	parents, shell := parentMap()
+	hwnd, _ := nearestAncestorWindow(pid, parents, shell, func(p uint32) uintptr {
+		return windowForPID(list, p, folder, hint)
+	})
+	return hwnd
 }
 
 // forceForeground raises hwnd, defeating Windows' foreground-stealing lock by
